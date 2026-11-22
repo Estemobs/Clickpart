@@ -1,31 +1,24 @@
-# Clickpart — TODO / Notes de la semaine 1
+# Clickpart — TODO & Roadmap
 
-Conservé comme matière pour la doc, selon §13 de la feuille de route.
+## Immediate Tasks (Ponytail Mode)
 
-## Ce qui a marché immédiatement (v0.5)
-- `python3 src/main.py --version` répond (v0.1)
-- Détection `.pkg.tar.zst` via extension + MIME (v0.1-v0.3)
-- `gtk4` disponible, `libadwaita` présent (v0.1)
-- `python-magic` s'est installé sans problème (v0.1/v0.5)
-- `tests/test_detect.py` PASS (`detect_file` interface) — TASK 1 DONE (1f8239a)
-- `.AppImage` réel téléchargé + backend install OK — TASK 2 PARTIAL (Adw import manque, `Exec=` absolu vérifié)
-- PKGBUILD local `pkgver=0.5.0` modifié + install manuel vérifié — TASK 3 PARTIAL (Debian, pas d'Arch `makepkg`)
+- [ ] **I18n**: Support English/French in the UI (currently hardcoded French).
+- [ ] **AppImage Icons**: Improve icon extraction (fallback to `AppRun --appimage-extract icon.png`).
+- [ ] **Streaming Progress**: Use regex to extract percentage from `pacman` or `flatpak` output for the progress bar.
+- [ ] **Snap Support**: Implement local `.snap` installation for Debian/Ubuntu systems.
+- [ ] **Shell Extensions**: Implement `.shell-extension.zip` installation for GNOME.
 
-## Surprise / difficulté
-- `python-magic` n'était pas installé par défaut (libmagic oui, mais pas le binding Python)
-- `tomli` / `tomli_w` idem — besoin d'installer pour la config TOML
-- AppImage extraction (`--appimage-extract`) peut être lent (timeout nécessaire)
-- Le `.desktop` généré doit utiliser `Exec=` absolu, pas relatif
-- `pkexec` ne marche pas dans un conteneur sans `polkit` configuré — OK pour la machine cible
+## Tech Debt
 
-## Prochaine étape immédiate (post-v0.5)
-- Tester sur un vrai `.AppImage` (fait partiellement — `obsolete-appimagetool` téléchargé, `hello-world` indisponible)
-- Vérifier que `update-desktop-database` fonctionne après création du `.desktop` (documenté, non installé dans env)
-- Écrire le premier test unitaire sur `detect.py` (FAIT — `tests/test_detect.py` PASS)
-- Préparer le `PKGBUILD` pour l'installation locale (`makepkg -si` PARTIEL — Debian, pas d'Arch)
+- [ ] **Refactor CSS/JS**: Move styles and scripts to separate files (keep it simple but clean).
+- [ ] **Update Robustness**: Verify binary checksums before replacing the AppImage.
+- [ ] **Mime Associations**: Ensure the AppImage build includes correct `mimeinfo.cache` or desktop integration script.
 
-## Questions ouvertes
-- Faut-il un `systemd`/`upstart` pour le lancement au démarrage ? Non, le principe est sans démon. (inchangé)
-- Comment gérer le cas où `flatpak` n'est pas installé ? Le backend doit échouer proprement. (documenté, non testé en v0.5)
-- Quelle taille de `history.log` avant rotation ? Actuellement pas de rotation (à ajouter v0.2 / v0.6).
-- `Adw`/`libadwaita` manquante sur Debian / conteneur — bloque la validation end-to-end du GUI (non régressif).
+## Done
+
+- [x] Tauri 2 Migration (v0.6)
+- [x] History logging and UI
+- [x] Archive extraction with heuristic executable detection
+- [x] Application management (Uninstall)
+- [x] Automatic update check and self-update
+- [x] Basic Arch/Debian/Fedora detection

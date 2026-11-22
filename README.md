@@ -2,60 +2,60 @@
 
 **Universal graphical installer for Linux: install .flatpakref, .AppImage, .pkg.tar.zst and more effortlessly.**
 
-![Clickpart in action](docs/screenshots/main.png)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL%203.0-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Rust](https://img.shields.io/badge/rust-1.77+-orange.svg)](https://www.rust-lang.org/)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-blue.svg)](https://tauri.app/)
 
-Clickpart is a lightweight, fast, and native GUI installer for Linux, built with Tauri and Rust. It registers as the default handler for package file types, allowing you to install supported files with a simple double-click.
+Clickpart is a lightweight, fast, and native GUI installer for Linux, built with Tauri and Rust. It registers as the default handler for package file types, allowing you to install supported files with a simple double-click — no terminal required.
 
 ## Features
 
-- **Native Performance**: Built with Rust/Tauri for minimal footprint.
+- **Native Performance**: Built with Rust/Tauri for a minimal footprint.
 - **Smart Detection**: Automatically detects your distribution and prioritizes supported formats.
-- **Multi-format support**: Handles 10+ package formats (see table below).
-- **Safe by default**: Requires confirmation for every installation.
+- **Multi-format Support**: Handles 10+ package formats.
+- **Safe by Default**: Displays the exact command before execution and requires confirmation.
+- **App Management**: Manage and uninstall applications installed in `~/.local` via Clickpart.
 - **Polkit Integration**: Uses system policies for privilege elevation, no `sudo` in GUI.
-- **Distro-Aware**: Tailors UI/UX based on detected system tools (Arch/pacman, etc.).
+- **Automatic Updates**: Self-updates via GitHub releases.
 
 ## Supported Formats
 
-| Format | Command | Root Required |
-|--------|---------|---------------|
-| `.pkg.tar.zst` | `pacman -U` | Yes (polkit) |
-| `.flatpakref` / `.flatpak` | `flatpak install` | No (user) |
-| `.AppImage` | Copy + Desktop integration | No |
-| `.tar.gz` / `.zip` | Heuristic extraction | No |
-| `PKGBUILD` | `makepkg -si` | Yes |
-| ... | ... | ... |
+| Format | Command | Root Required | Since |
+|--------|---------|---------------|-------|
+| `.pkg.tar.zst` | `pacman -U` | Yes (polkit) | v0.1 |
+| `.flatpakref` / `.flatpak` | `flatpak install` | Variable | v0.1 |
+| `.AppImage` | Copy to `~/.local/bin` + Desktop entry | No | v0.1 |
+| `.tar.gz` / `.zip` / etc. | Heuristic extraction to `~/.local/opt` | No | v0.6 |
+| `PKGBUILD` | `makepkg -si` | Yes | v0.3 |
+| `.jar` | `java -jar` | No | v0.5 |
+| `.vsix` | `code --install-extension` | No | v0.4 |
+| `.exe` / `.msi` | Launch via Wine | No | v0.5 |
 
 ## Installation
 
+### Arch Linux (AUR)
+
+```bash
+# Stable version
+yay -S clickpart
+
+# Git version
+yay -S clickpart-git
+```
+
 ### From AppImage
-Download the latest `.AppImage` from the [Releases page](https://github.com/estemobs/Clickpart/releases), make it executable, and run it.
+Download the latest `.AppImage` from the [Releases page](https://github.com/Estemobs/Clickpart/releases).
 
 ### From Source
 1. Ensure Rust, Tauri CLI, and Node.js are installed.
-2. `git clone https://github.com/estemobs/Clickpart`
+2. `git clone https://github.com/Estemobs/Clickpart`
 3. `cd Clickpart`
 4. `npm install`
 5. `npm run build`
 
-## Usage
-
-Once installed, Clickpart registers itself as the default handler for the supported file types. You can simply double-click any of these files in your file manager to install them.
-
-![Installation dialog](docs/screenshots/install.png)
-
-## Security
-
-Clickpart follows security best practices:
-
-- **Confirmation by default** — you always see what will run.
-- **No shell interpolation** — commands passed as argument lists, preventing injection.
-- **Polkit integration** — standard authentication dialog, no `sudo` in GUI.
-- **Full audit log** — every installation is logged.
-
 ## Why Not Flatpak?
 
-Clickpart **cannot be distributed as a Flatpak** because the sandbox prevents it from calling system package managers (`pacman`, etc.) or writing to host directories. This is a fundamental architectural constraint — Clickpart must run on the host.
+Clickpart **cannot be distributed as a Flatpak** because the sandbox prevents it from calling system package managers (`pacman`, etc.) or writing to host directories like `/usr` or `~/.local`. Clickpart must run on the host.
 
 ## License
 
