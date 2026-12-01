@@ -11,7 +11,7 @@
 ## Tech Debt
 
 - [ ] **Refactor CSS/JS**: Move styles and scripts to separate files (keep it simple but clean).
-- [ ] **Update Robustness**: Verify binary checksums before replacing the AppImage.
+- [x] **Update Robustness**: Verify SHA-256 checksums before replacing the AppImage (GitHub `digest` or `.sha256` asset).
 - [ ] **Mime Associations**: Ensure the AppImage build includes correct `mimeinfo.cache` or desktop integration script.
 
 ## Done

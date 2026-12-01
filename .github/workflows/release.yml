@@ -41,15 +41,25 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Run tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
       - name: Build AppImage
         run: |
           chmod +x packaging/appimage/build-appimage.sh
           npm run appimage
 
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: for f in *.AppImage; do sha256sum "$f" > "$f.sha256"; done
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.AppImage
+          files: |
+            dist/*.AppImage
+            dist/*.AppImage.sha256
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

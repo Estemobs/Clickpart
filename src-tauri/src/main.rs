@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -839,37 +840,64 @@ fn update_app(api_url: String) -> Result<(), String> {
         serde_json::from_reader(resp.into_reader()).map_err(|e| e.to_string())?
     };
 
-    let asset_url = release["assets"]
-        .as_array()
-        .and_then(|arr| {
-            arr.iter()
-                .find(|a| {
-                    a["name"]
-                        .as_str()
-                        .map_or(false, |n| n.ends_with(".AppImage") || n.ends_with(".AppImage.tar.gz"))
-                })
-                .or_else(|| arr.first())
-                .and_then(|a| a["browser_download_url"].as_str().map(String::from))
-        })
-        .ok_or("Aucun binaire de mise à jour trouve dans la release")?;
+    let asset = pick_update_asset(&release)?;
+
+    // Empreinte SHA-256 attendue : champ `digest` de l'API GitHub, sinon fichier
+    // `<asset>.sha256` publie a cote (Gitea). Sans empreinte, on refuse la mise a jour.
+    let expected = match asset.digest {
+        Some(d) => d,
+        None => {
+            let url = asset
+                .checksum_url
+                .ok_or("Release sans empreinte SHA-256 : mise à jour refusée par sécurité")?;
+            let text = ureq::get(&url)
+                .call()
+                .map_err(|e| format!("Impossible de récupérer l'empreinte SHA-256 : {}", e))?
+                .into_string()
+                .map_err(|e| e.to_string())?;
+            parse_checksum_file(&text, &asset.name)
+                .ok_or("Fichier d'empreinte SHA-256 illisible : mise à jour refusée")?
+        }
+    };
 
     // Telecharger le nouveau binaire dans un fichier temporaire (meme dossier pour le rename)
     let temp_name = format!(".clickpart-update-{}", std::process::id());
     let temp_path = exe_dir.join(temp_name);
-    let resp = ureq::get(&asset_url)
-        .call()
-        .map_err(|e| format!("Echec du telechargement : {}", e))?;
-    let mut reader = resp.into_reader();
-    let mut file = std::fs::File::create(&temp_path).map_err(|e| e.to_string())?;
-    let mut buffer = [0u8; 8192];
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => file.write_all(&buffer[..n]).map_err(|e| e.to_string())?,
-            Err(e) => return Err(e.to_string()),
+    let download = (|| -> Result<String, String> {
+        let resp = ureq::get(&asset.url)
+            .call()
+            .map_err(|e| format!("Echec du telechargement : {}", e))?;
+        let mut reader = resp.into_reader();
+        let mut file = std::fs::File::create(&temp_path).map_err(|e| e.to_string())?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    hasher.update(&buffer[..n]);
+                    file.write_all(&buffer[..n]).map_err(|e| e.to_string())?
+                }
+                Err(e) => return Err(e.to_string()),
+            }
         }
+        file.sync_all().map_err(|e| e.to_string())?;
+        Ok(hex(&hasher.finalize()))
+    })();
+    let actual = match download {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(e);
+        }
+    };
+    if actual != expected {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!(
+            "Empreinte SHA-256 invalide (attendue {}, obtenue {}) : mise à jour annulée",
+            expected, actual
+        ));
     }
-    drop(file);
     let _ = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o755));
 
     // Remplacer l'executable en cours (sur Linux, le fichier ouvert reste valide)
@@ -885,6 +913,70 @@ fn update_app(api_url: String) -> Result<(), String> {
     });
 
     Ok(())
+}
+
+struct UpdateAsset {
+    name: String,
+    url: String,
+    /// Empreinte SHA-256 (hex minuscule) fournie directement par l'API.
+    digest: Option<String>,
+    /// URL d'un fichier `<asset>.sha256` publie dans la meme release.
+    checksum_url: Option<String>,
+}
+
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Choisit l'AppImage dans la reponse de l'API releases (GitHub ou Gitea)
+/// et repere son empreinte SHA-256.
+fn pick_update_asset(release: &serde_json::Value) -> Result<UpdateAsset, String> {
+    let assets = release["assets"]
+        .as_array()
+        .ok_or("Aucun binaire de mise à jour trouve dans la release")?;
+    let asset = assets
+        .iter()
+        .find(|a| a["name"].as_str().map_or(false, |n| n.ends_with(".AppImage")))
+        .ok_or("Aucune AppImage trouvee dans la release")?;
+    let name = asset["name"].as_str().unwrap_or_default().to_string();
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or("URL de telechargement manquante")?
+        .to_string();
+    let digest = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|d| d.to_ascii_lowercase())
+        .filter(|d| is_sha256_hex(d));
+    let sidecar = format!("{}.sha256", name);
+    let checksum_url = assets
+        .iter()
+        .find(|a| a["name"].as_str() == Some(sidecar.as_str()))
+        .and_then(|a| a["browser_download_url"].as_str().map(String::from));
+    Ok(UpdateAsset { name, url, digest, checksum_url })
+}
+
+/// Lit un fichier au format `sha256sum` (`<hash>  <nom>`) ou un hash seul.
+fn parse_checksum_file(text: &str, asset_name: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    for line in &lines {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        match parts.next() {
+            Some(file) if file.trim_start_matches('*') == asset_name => {}
+            Some(_) => continue,
+            None if lines.len() == 1 => {}
+            None => continue,
+        }
+        if is_sha256_hex(hash) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
 }
 
 fn now_string() -> String {
@@ -1617,5 +1709,67 @@ mod tests {
         assert_eq!(info.format, "unknown");
         assert!(!info.supported);
         let _ = fs::remove_file(&path);
+    }
+
+    const H: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    #[test]
+    fn hex_of_empty_sha256() {
+        assert_eq!(hex(&Sha256::digest(b"")), H);
+    }
+
+    #[test]
+    fn pick_asset_uses_github_digest() {
+        let release = serde_json::json!({ "assets": [
+            { "name": "notes.txt", "browser_download_url": "https://x/notes.txt" },
+            { "name": "Clickpart-0.7.0-x86_64.AppImage",
+              "browser_download_url": "https://x/app",
+              "digest": format!("sha256:{}", H.to_uppercase()) }
+        ]});
+        let a = pick_update_asset(&release).unwrap();
+        assert_eq!(a.url, "https://x/app");
+        assert_eq!(a.digest.as_deref(), Some(H));
+        assert!(a.checksum_url.is_none());
+    }
+
+    #[test]
+    fn pick_asset_finds_sidecar_checksum() {
+        let release = serde_json::json!({ "assets": [
+            { "name": "Clickpart.AppImage", "browser_download_url": "https://x/app" },
+            { "name": "Clickpart.AppImage.sha256", "browser_download_url": "https://x/sum" }
+        ]});
+        let a = pick_update_asset(&release).unwrap();
+        assert!(a.digest.is_none());
+        assert_eq!(a.checksum_url.as_deref(), Some("https://x/sum"));
+    }
+
+    #[test]
+    fn pick_asset_never_falls_back_to_other_files() {
+        let release = serde_json::json!({ "assets": [
+            { "name": "source.tar.gz", "browser_download_url": "https://x/src" },
+            { "name": "Clickpart.AppImage.tar.gz", "browser_download_url": "https://x/tgz" }
+        ]});
+        assert!(pick_update_asset(&release).is_err());
+        assert!(pick_update_asset(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn pick_asset_ignores_malformed_digest() {
+        let release = serde_json::json!({ "assets": [
+            { "name": "a.AppImage", "browser_download_url": "u", "digest": "sha256:abc" },
+        ]});
+        assert!(pick_update_asset(&release).unwrap().digest.is_none());
+    }
+
+    #[test]
+    fn parse_checksum_formats() {
+        assert_eq!(parse_checksum_file(&format!("{}\n", H), "a.AppImage").as_deref(), Some(H));
+        assert_eq!(parse_checksum_file(&format!("{}  a.AppImage", H), "a.AppImage").as_deref(), Some(H));
+        assert_eq!(parse_checksum_file(&format!("{} *a.AppImage", H), "a.AppImage").as_deref(), Some(H));
+        let multi = format!("{}  other.AppImage\n{}  a.AppImage\n", "0".repeat(64), H);
+        assert_eq!(parse_checksum_file(&multi, "a.AppImage").as_deref(), Some(H));
+        assert!(parse_checksum_file(&format!("{}  other.AppImage", H), "a.AppImage").is_none());
+        assert!(parse_checksum_file("pas-un-hash", "a.AppImage").is_none());
+        assert!(parse_checksum_file("", "a.AppImage").is_none());
     }
 }
