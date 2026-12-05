@@ -838,6 +838,7 @@
     clearLog();
     if (state.config.open_log_automatically) $("log").style.display = "block";
     setStatus("Installation en cours…", "run");
+    $("installProgress").removeAttribute("value"); // indeterminate until a percentage shows up
     $("installProgress").style.display = "";
 
     try {
@@ -1092,6 +1093,11 @@
     logLine(line, stream);
   });
   listen("install-phase", (event) => setStatus(event.payload, "run"));
+  listen("install-progress", (event) => {
+    const bar = $("installProgress");
+    bar.max = 100;
+    bar.value = event.payload;
+  });
 
   // ------------------------------- Init
   (async function init() {

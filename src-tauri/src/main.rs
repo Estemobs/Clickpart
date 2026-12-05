@@ -175,27 +175,82 @@ fn shell_quote(s: &str) -> String {
 // Execution de processus avec streaming
 // ---------------------------------------------------------------------------
 
+/// Extracts the last percentage (0-100) printed on a line, as pacman, flatpak,
+/// curl or tar show it (`[####] 42%`, `Installing… 7.5%`).
+fn parse_percent(line: &str) -> Option<u8> {
+    let bytes = line.as_bytes();
+    let mut found = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b != b'%' {
+            continue;
+        }
+        let mut start = i;
+        while start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.' || bytes[start - 1] == b',') {
+            start -= 1;
+        }
+        let number = line[start..i].replace(',', ".");
+        if let Ok(value) = number.trim_start_matches('.').parse::<f32>() {
+            if (0.0..=100.0).contains(&value) {
+                found = Some(value.round() as u8);
+            }
+        }
+    }
+    found
+}
+
 fn pump<R: Read>(reader: R, stream: &'static str, app: &AppHandle, tail: Arc<Mutex<Vec<String>>>) {
-    let buffered = BufReader::new(reader);
-    for line in buffered.lines() {
-        match line {
-            Ok(l) => {
-                let _ = app.emit(
-                    "install-log",
-                    LogLine {
-                        stream: stream.to_string(),
-                        line: l.clone(),
-                    },
-                );
-                if let Ok(mut t) = tail.lock() {
-                    t.push(l);
-                    if t.len() > 80 {
-                        t.remove(0);
+    let mut buffered = BufReader::new(reader);
+    // Progress bars (pacman, curl, flatpak) redraw with `\r`, so both `\r`
+    // and `\n` end a line; otherwise percentages only arrive at the very end.
+    for_each_line(&mut buffered, |l| {
+        if let Some(percent) = parse_percent(&l) {
+            let _ = app.emit("install-progress", percent);
+        }
+        let _ = app.emit(
+            "install-log",
+            LogLine {
+                stream: stream.to_string(),
+                line: l.clone(),
+            },
+        );
+        if let Ok(mut t) = tail.lock() {
+            t.push(l);
+            if t.len() > 80 {
+                t.remove(0);
+            }
+        }
+    });
+}
+
+/// Calls `f` for every non-empty line of `reader`, splitting on `\n` or `\r`.
+fn for_each_line<R: BufRead>(reader: &mut R, mut f: impl FnMut(String)) {
+    let mut current = Vec::new();
+    loop {
+        let (consumed, done) = match reader.fill_buf() {
+            Ok([]) => (0, true),
+            Ok(chunk) => {
+                for &b in chunk {
+                    if b == b'\n' || b == b'\r' {
+                        if !current.is_empty() {
+                            f(String::from_utf8_lossy(&current).into_owned());
+                            current.clear();
+                        }
+                    } else {
+                        current.push(b);
                     }
                 }
+                (chunk.len(), false)
             }
-            Err(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (0, false),
+            Err(_) => (0, true),
+        };
+        if done {
+            break;
         }
+        reader.consume(consumed);
+    }
+    if !current.is_empty() {
+        f(String::from_utf8_lossy(&current).into_owned());
     }
 }
 
@@ -1759,6 +1814,25 @@ mod tests {
             { "name": "a.AppImage", "browser_download_url": "u", "digest": "sha256:abc" },
         ]});
         assert!(pick_update_asset(&release).unwrap().digest.is_none());
+    }
+
+    #[test]
+    fn for_each_line_splits_on_carriage_returns() {
+        let mut input = std::io::Cursor::new(b"start\n 10%\r 55%\r100%\r\nlast".to_vec());
+        let mut lines = Vec::new();
+        for_each_line(&mut input, |l| lines.push(l));
+        assert_eq!(lines, vec!["start", " 10%", " 55%", "100%", "last"]);
+    }
+
+    #[test]
+    fn parse_percent_reads_tool_output() {
+        assert_eq!(parse_percent("(1/1) installation de foo  [######] 100%"), Some(100));
+        assert_eq!(parse_percent("Installing 2/3… ████  42%"), Some(42));
+        assert_eq!(parse_percent("Téléchargement 7,6%"), Some(8));
+        assert_eq!(parse_percent(" 12% done, then 57%"), Some(57));
+        assert_eq!(parse_percent("no number here %"), None);
+        assert_eq!(parse_percent("ratio 250%"), None);
+        assert_eq!(parse_percent("plain log line"), None);
     }
 
     #[test]
