@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
-- Barre de progression réelle pendant l'installation : le pourcentage affiché par pacman, flatpak, curl ou tar est lu dans la sortie ; la barre reste indéterminée tant qu'aucun pourcentage n'apparaît
+- Real install progress bar: the percentage printed by pacman, flatpak, curl or tar is read from their output; the bar stays indeterminate until a percentage shows up
+- AppImage menu entries keep the application's own name, categories and MIME types (so "Open with" works), and its icon is found even when `.DirIcon` is a symlink
 
 ## [0.6.9] - 2026-11-19
 

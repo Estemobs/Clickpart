@@ -1117,38 +1117,34 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "clickpart-app".into());
 
-    let mut icon_line = String::new();
-    let tmp = std::env::temp_dir().join(format!("clickpart-icon-{}", std::process::id()));
+    // Read the AppImage's own .desktop entry (name, categories, MIME types)
+    // and its icon, which .DirIcon often only points to through a symlink.
+    let tmp = std::env::temp_dir().join(format!("clickpart-appimage-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
     let _ = fs::create_dir_all(&tmp);
-    let extract = Command::new(&dest)
-        .arg("--appimage-extract")
-        .arg(".DirIcon")
-        .current_dir(&tmp)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if extract.map(|s| s.success()).unwrap_or(false) {
-        let extracted = tmp.join("squashfs-root").join(".DirIcon");
-        if extracted.is_file() {
-            let _ = fs::create_dir_all(icons_dir());
-            let icon_dest = icons_dir().join(format!("{}.png", stem));
-            if fs::copy(&extracted, &icon_dest).is_ok() {
-                icon_line = format!("Icon={}\n", icon_dest.to_string_lossy());
-            }
+    let root = tmp.join("squashfs-root");
+    extract_from_appimage(&dest, &tmp, "*.desktop");
+    let embedded = embedded_desktop(&root);
+    let icon_name = embedded.as_deref().and_then(|d| desktop_entry_field(d, "Icon="));
+    if let Some(icon) = icon_name.as_deref() {
+        for pattern in [format!("{}.png", icon), format!("{}.svg", icon), icon.to_string()] {
+            extract_from_appimage(&dest, &tmp, &pattern);
+        }
+    }
+    extract_from_appimage(&dest, &tmp, ".DirIcon");
+
+    let mut icon_value = "application-x-executable".to_string();
+    if let Some(found) = find_appimage_icon(&root, icon_name.as_deref()) {
+        let ext = icon_extension(&found);
+        let _ = fs::create_dir_all(icons_dir());
+        let icon_dest = icons_dir().join(format!("{}.{}", stem, ext));
+        if fs::copy(&found, &icon_dest).is_ok() {
+            icon_value = icon_dest.to_string_lossy().to_string();
         }
     }
     let _ = fs::remove_dir_all(&tmp);
 
-    if icon_line.is_empty() {
-        icon_line = "Icon=application-x-executable\n".into();
-    }
-
-    let desktop = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment=Installé par Clickpart\nExec=\"{}\" %f\n{}Terminal=false\nCategories=Utility;\n",
-        stem,
-        dest.to_string_lossy(),
-        icon_line
-    );
+    let desktop = appimage_desktop_entry(embedded.as_deref(), &stem, &dest.to_string_lossy(), &icon_value);
     let apps = applications_dir();
     fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
     let desktop_path = apps.join(format!("{}.desktop", stem));
@@ -1173,6 +1169,112 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
             shell_quote(&dest.to_string_lossy())
         ),
     })
+}
+
+/// Extracts the entries matching `pattern` from an AppImage into
+/// `dir/squashfs-root` (type 2 runtime option); failures are ignored.
+fn extract_from_appimage(appimage: &Path, dir: &Path, pattern: &str) -> bool {
+    Command::new(appimage)
+        .arg("--appimage-extract")
+        .arg(pattern)
+        .current_dir(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// The .desktop file at the root of an extracted AppImage, if any.
+fn embedded_desktop(root: &Path) -> Option<String> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|e| e == "desktop").unwrap_or(false))
+        .collect();
+    entries.sort();
+    entries.into_iter().find_map(|p| fs::read_to_string(p).ok())
+}
+
+/// Finds the icon of an extracted AppImage: the file named by the embedded
+/// `Icon=` key, else `.DirIcon`. Symlinks are followed only when the real
+/// path stays inside the image, so a crafted AppImage cannot make us copy a
+/// host file (`../../.ssh/id_rsa`, `/etc/shadow`) as its icon.
+fn find_appimage_icon(root: &Path, icon_name: Option<&str>) -> Option<PathBuf> {
+    let root = fs::canonicalize(root).ok()?;
+    let inside = |candidate: PathBuf| -> Option<PathBuf> {
+        let real = fs::canonicalize(&candidate).ok()?;
+        (real.starts_with(&root) && real.is_file()).then_some(real)
+    };
+    if let Some(name) = icon_name.filter(|n| !n.is_empty() && !n.contains('/')) {
+        for candidate in [format!("{}.png", name), format!("{}.svg", name), format!("{}.xpm", name), name.to_string()] {
+            if let Some(found) = inside(root.join(candidate)) {
+                return Some(found);
+            }
+        }
+    }
+    inside(root.join(".DirIcon"))
+}
+
+/// Picks the icon file extension from its content (`.DirIcon` or a bare
+/// `Icon=` name has none).
+fn icon_extension(path: &Path) -> &'static str {
+    let mut head = [0u8; 256];
+    let n = fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    let head = &head[..n];
+    if head.starts_with(b"\x89PNG") {
+        "png"
+    } else if head.starts_with(b"/* XPM */") {
+        "xpm"
+    } else if String::from_utf8_lossy(head).contains("<svg") || head.starts_with(b"<?xml") {
+        "svg"
+    } else {
+        "png"
+    }
+}
+
+/// Value of `key` (e.g. "Name=") in the `[Desktop Entry]` group only, so a
+/// `[Desktop Action …]` group cannot provide the name.
+fn desktop_entry_field(content: &str, key: &str) -> Option<String> {
+    let mut in_entry = false;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if in_entry {
+            if let Some(v) = line.strip_prefix(key) {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Builds the menu entry of an installed AppImage, keeping the name,
+/// categories and MIME types declared by the application itself so that
+/// "Open with" associations work.
+fn appimage_desktop_entry(embedded: Option<&str>, stem: &str, exec: &str, icon: &str) -> String {
+    let field = |key: &str| embedded.and_then(|d| desktop_entry_field(d, key)).filter(|v| !v.is_empty());
+    let name = field("Name=").unwrap_or_else(|| stem.to_string());
+    let categories = field("Categories=").unwrap_or_else(|| "Utility;".to_string());
+    // Keep the URL/multi-file field code the application asked for.
+    let code = match field("Exec=") {
+        Some(e) if e.contains("%U") => "%U",
+        Some(e) if e.contains("%u") => "%u",
+        Some(e) if e.contains("%F") => "%F",
+        _ => "%f",
+    };
+    let mut entry = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Installé par Clickpart\nExec=\"{}\" {}\nIcon={}\nTerminal=false\nCategories={}\n",
+        name, exec, code, icon, categories
+    );
+    if let Some(mime) = field("MimeType=") {
+        entry.push_str(&format!("MimeType={}\n", mime));
+    }
+    entry
 }
 
 fn install_flatpak(app: &AppHandle, path: &str, scope: &str) -> Result<InstallResult, String> {
@@ -1822,6 +1924,58 @@ mod tests {
         let mut lines = Vec::new();
         for_each_line(&mut input, |l| lines.push(l));
         assert_eq!(lines, vec!["start", " 10%", " 55%", "100%", "last"]);
+    }
+
+    #[test]
+    fn appimage_entry_keeps_embedded_metadata() {
+        let embedded = "[Desktop Entry]\nIcon=superapp\nExec=superapp %U\nCategories=Graphics;\nMimeType=image/png;image/jpeg;\nName=Super App\n\n[Desktop Action new]\nName=New Window\n";
+        let entry = appimage_desktop_entry(Some(embedded), "SuperApp-1.0", "/home/u/.local/bin/SuperApp.AppImage", "/icons/s.png");
+        assert!(entry.contains("Name=Super App\n"));
+        assert!(entry.contains("Categories=Graphics;\n"));
+        assert!(entry.contains("MimeType=image/png;image/jpeg;\n"));
+        assert!(entry.contains("Icon=/icons/s.png\n"));
+        assert!(entry.contains("SuperApp.AppImage\" %U\n"));
+        let action_only = "[Desktop Action new]\nName=New Window\n";
+        assert!(appimage_desktop_entry(Some(action_only), "Tool", "/bin/t", "i").contains("Name=Tool\n"));
+
+        let bare = appimage_desktop_entry(None, "Tool", "/bin/tool", "application-x-executable");
+        assert!(bare.contains("Name=Tool\n") && bare.contains("Categories=Utility;\n"));
+        assert!(!bare.contains("MimeType="));
+    }
+
+    #[test]
+    fn appimage_icon_follows_names_and_symlinks() {
+        let root = temp_path("appimage-icon");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let real_root = fs::canonicalize(&root).unwrap();
+        // .DirIcon -> app.svg (symlink inside the image), Icon=app.
+        fs::write(root.join("app.svg"), "<svg/>").unwrap();
+        std::os::unix::fs::symlink("app.svg", root.join(".DirIcon")).unwrap();
+        assert_eq!(find_appimage_icon(&root, Some("app")), Some(real_root.join("app.svg")));
+        assert_eq!(find_appimage_icon(&root, None), Some(real_root.join("app.svg")));
+        assert_eq!(icon_extension(&root.join(".DirIcon")), "svg");
+
+        // A named icon that is a symlink leaving the image is refused.
+        let secret = temp_path("appimage-secret");
+        fs::write(&secret, "secret").unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("evil.png")).unwrap();
+        // evil.png is skipped; the lookup falls back to the safe .DirIcon.
+        assert_eq!(find_appimage_icon(&root, Some("evil")), Some(real_root.join("app.svg")));
+
+        // Dangling or escaping symlinks are refused.
+        fs::remove_file(root.join("app.svg")).unwrap();
+        assert_eq!(find_appimage_icon(&root, None), None);
+        fs::remove_file(root.join(".DirIcon")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", root.join(".DirIcon")).unwrap();
+        assert_eq!(find_appimage_icon(&root, None), None);
+        // Relative escape through "..".
+        fs::remove_file(root.join(".DirIcon")).unwrap();
+        let rel = format!("../{}", secret.file_name().unwrap().to_string_lossy());
+        std::os::unix::fs::symlink(&rel, root.join(".DirIcon")).unwrap();
+        assert_eq!(find_appimage_icon(&root, None), None);
+        let _ = fs::remove_file(&secret);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

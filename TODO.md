@@ -2,8 +2,8 @@
 
 ## Immediate Tasks (Ponytail Mode)
 
-- [ ] **I18n**: Support English/French in the UI (currently hardcoded French).
-- [ ] **AppImage Icons**: Improve icon extraction (fallback to `AppRun --appimage-extract icon.png`).
+- [x] **I18n**: Support English/French in the UI (currently hardcoded French).
+- [x] **AppImage Icons**: Improve icon extraction (fallback to `AppRun --appimage-extract icon.png`).
 - [x] **Streaming Progress**: Use regex to extract percentage from `pacman` or `flatpak` output for the progress bar.
 - [ ] **Snap Support**: Implement local `.snap` installation for Debian/Ubuntu systems.
 - [ ] **Shell Extensions**: Implement `.shell-extension.zip` installation for GNOME.
