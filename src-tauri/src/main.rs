@@ -175,11 +175,37 @@ fn shell_quote(s: &str) -> String {
 // Execution de processus avec streaming
 // ---------------------------------------------------------------------------
 
+/// Extracts the last percentage (0-100) printed on a line, as pacman, flatpak,
+/// curl or tar show it (`[####] 42%`, `Installing… 7.5%`).
+fn parse_percent(line: &str) -> Option<u8> {
+    let bytes = line.as_bytes();
+    let mut found = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b != b'%' {
+            continue;
+        }
+        let mut start = i;
+        while start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.' || bytes[start - 1] == b',') {
+            start -= 1;
+        }
+        let number = line[start..i].replace(',', ".");
+        if let Ok(value) = number.trim_start_matches('.').parse::<f32>() {
+            if (0.0..=100.0).contains(&value) {
+                found = Some(value.round() as u8);
+            }
+        }
+    }
+    found
+}
+
 fn pump<R: Read>(reader: R, stream: &'static str, app: &AppHandle, tail: Arc<Mutex<Vec<String>>>) {
     let buffered = BufReader::new(reader);
     for line in buffered.lines() {
         match line {
             Ok(l) => {
+                if let Some(percent) = parse_percent(&l) {
+                    let _ = app.emit("install-progress", percent);
+                }
                 let _ = app.emit(
                     "install-log",
                     LogLine {
@@ -1759,6 +1785,17 @@ mod tests {
             { "name": "a.AppImage", "browser_download_url": "u", "digest": "sha256:abc" },
         ]});
         assert!(pick_update_asset(&release).unwrap().digest.is_none());
+    }
+
+    #[test]
+    fn parse_percent_reads_tool_output() {
+        assert_eq!(parse_percent("(1/1) installation de foo  [######] 100%"), Some(100));
+        assert_eq!(parse_percent("Installing 2/3… ████  42%"), Some(42));
+        assert_eq!(parse_percent("Téléchargement 7,6%"), Some(8));
+        assert_eq!(parse_percent(" 12% done, then 57%"), Some(57));
+        assert_eq!(parse_percent("no number here %"), None);
+        assert_eq!(parse_percent("ratio 250%"), None);
+        assert_eq!(parse_percent("plain log line"), None);
     }
 
     #[test]

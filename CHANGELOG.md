@@ -5,6 +5,11 @@ All notable changes to Clickpart will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Added
+- Barre de progression réelle pendant l'installation : le pourcentage affiché par pacman, flatpak, curl ou tar est lu dans la sortie ; la barre reste indéterminée tant qu'aucun pourcentage n'apparaît
+
 ## [0.6.9] - 2026-11-19
 
 ### Fixed
