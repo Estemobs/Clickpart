@@ -199,29 +199,58 @@ fn parse_percent(line: &str) -> Option<u8> {
 }
 
 fn pump<R: Read>(reader: R, stream: &'static str, app: &AppHandle, tail: Arc<Mutex<Vec<String>>>) {
-    let buffered = BufReader::new(reader);
-    for line in buffered.lines() {
-        match line {
-            Ok(l) => {
-                if let Some(percent) = parse_percent(&l) {
-                    let _ = app.emit("install-progress", percent);
-                }
-                let _ = app.emit(
-                    "install-log",
-                    LogLine {
-                        stream: stream.to_string(),
-                        line: l.clone(),
-                    },
-                );
-                if let Ok(mut t) = tail.lock() {
-                    t.push(l);
-                    if t.len() > 80 {
-                        t.remove(0);
+    let mut buffered = BufReader::new(reader);
+    // Progress bars (pacman, curl, flatpak) redraw with `\r`, so both `\r`
+    // and `\n` end a line; otherwise percentages only arrive at the very end.
+    for_each_line(&mut buffered, |l| {
+        if let Some(percent) = parse_percent(&l) {
+            let _ = app.emit("install-progress", percent);
+        }
+        let _ = app.emit(
+            "install-log",
+            LogLine {
+                stream: stream.to_string(),
+                line: l.clone(),
+            },
+        );
+        if let Ok(mut t) = tail.lock() {
+            t.push(l);
+            if t.len() > 80 {
+                t.remove(0);
+            }
+        }
+    });
+}
+
+/// Calls `f` for every non-empty line of `reader`, splitting on `\n` or `\r`.
+fn for_each_line<R: BufRead>(reader: &mut R, mut f: impl FnMut(String)) {
+    let mut current = Vec::new();
+    loop {
+        let (consumed, done) = match reader.fill_buf() {
+            Ok([]) => (0, true),
+            Ok(chunk) => {
+                for &b in chunk {
+                    if b == b'\n' || b == b'\r' {
+                        if !current.is_empty() {
+                            f(String::from_utf8_lossy(&current).into_owned());
+                            current.clear();
+                        }
+                    } else {
+                        current.push(b);
                     }
                 }
+                (chunk.len(), false)
             }
-            Err(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (0, false),
+            Err(_) => (0, true),
+        };
+        if done {
+            break;
         }
+        reader.consume(consumed);
+    }
+    if !current.is_empty() {
+        f(String::from_utf8_lossy(&current).into_owned());
     }
 }
 
@@ -1785,6 +1814,14 @@ mod tests {
             { "name": "a.AppImage", "browser_download_url": "u", "digest": "sha256:abc" },
         ]});
         assert!(pick_update_asset(&release).unwrap().digest.is_none());
+    }
+
+    #[test]
+    fn for_each_line_splits_on_carriage_returns() {
+        let mut input = std::io::Cursor::new(b"start\n 10%\r 55%\r100%\r\nlast".to_vec());
+        let mut lines = Vec::new();
+        for_each_line(&mut input, |l| lines.push(l));
+        assert_eq!(lines, vec!["start", " 10%", " 55%", "100%", "last"]);
     }
 
     #[test]
