@@ -12,13 +12,12 @@
     file: null,
     busy: false,
     apps: [],
-    config: { confirm_before_install: true, open_log_automatically: true, preferred_scope: "user", lang: "fr" },
+    config: { confirm_before_install: true, open_log_automatically: true, preferred_scope: "user" },
     system: null,
   };
 
   const TR = {
     fr: {
-      app_name: "Clickpart",
       app_subtitle: "Installateur graphique universel pour Linux",
       nav_install: "Installer",
       nav_apps: "Applications",
@@ -41,7 +40,6 @@
       history_title: "Historique des installations",
       clear_history: "Vider",
       history_empty: "Aucune installation pour le moment.",
-      settings_title: "Réglages",
       confirm_label: "Demander confirmation",
       confirm_desc: "Afficher un récapitulatif avant chaque installation.",
       log_auto_label: "Afficher le journal automatiquement",
@@ -68,12 +66,10 @@
       uninstall_modal_title: "Désinstaller",
       uninstall_modal_text: "Les fichiers créés par Clickpart vont être supprimés. Aucun autre logiciel ne sera touché.",
       uninstall_modal_ok: "Désinstaller",
-      uninstall_modal_cancel: "Annuler",
       status_installing: "Installation en cours…",
       status_success: "Installation réussie",
       status_failure: "Échec de l'installation",
       toast_success: "Installation réussie ✔",
-      toast_failure: "Échec de l'installation",
       toast_settings: "Réglages enregistrés.",
       toast_history_cleared: "Historique vidé.",
       toast_filepicker_unavailable: "Sélecteur de fichiers indisponible.",
@@ -85,9 +81,16 @@
       update_modal_install: "Installer la v{version} et redémarrer",
       update_no_changelog: "Aucun descriptif de version.",
       update_current_version: "Version {tag} (actuelle : {current})",
+      kernel: "noyau",
+      pkexec_note: "Les opérations système utilisent",
+      loading: "Chargement…",
+      system_unknown: "Système inconnu",
+      apps_error: "Impossible de lister les applications.",
+      picker_title: "Choisir un fichier à installer",
+      picker_packages: "Paquets et applications",
+      picker_all: "Tous les fichiers",
     },
     en: {
-      app_name: "Clickpart",
       app_subtitle: "Universal graphical installer for Linux",
       nav_install: "Install",
       nav_apps: "Apps",
@@ -110,7 +113,6 @@
       history_title: "Installation history",
       clear_history: "Clear",
       history_empty: "No installations yet.",
-      settings_title: "Settings",
       confirm_label: "Require confirmation",
       confirm_desc: "Show a summary before each installation.",
       log_auto_label: "Show log automatically",
@@ -137,12 +139,10 @@
       uninstall_modal_title: "Uninstall",
       uninstall_modal_text: "Files created by Clickpart will be deleted. No other software will be touched.",
       uninstall_modal_ok: "Uninstall",
-      uninstall_modal_cancel: "Cancel",
       status_installing: "Installation in progress…",
       status_success: "Installation successful",
       status_failure: "Installation failed",
       toast_success: "Installation successful ✔",
-      toast_failure: "Installation failed",
       toast_settings: "Settings saved.",
       toast_history_cleared: "History cleared.",
       toast_filepicker_unavailable: "File picker unavailable.",
@@ -154,17 +154,25 @@
       update_modal_install: "Install v{version} and restart",
       update_no_changelog: "No release notes.",
       update_current_version: "Version {tag} (current: {current})",
+      kernel: "kernel",
+      pkexec_note: "System operations use",
+      loading: "Loading…",
+      system_unknown: "Unknown system",
+      apps_error: "Cannot list the applications.",
+      picker_title: "Choose a file to install",
+      picker_packages: "Packages and applications",
+      picker_all: "All files",
     },
   };
 
+  const LANG = (navigator.language || "fr").startsWith("fr") ? "fr" : "en";
+
   function t(key, params = {}) {
-    const lang = state.config.lang || "fr";
-    let text = TR[lang] && TR[lang][key] ? TR[lang][key] : (TR.en && TR.en[key] ? TR.en[key] : key);
-    for (const [k, v] of Object.entries(params)) {
-      text = text.replace(new RegExp(`\\{${k}\\}`, "g"), v);
-    }
-    return text;
+    return TR[LANG][key].replace(/\{(\w+)\}/g, (_, name) => params[name]);
   }
+
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
 
   const icons = {
     pacman: "🗃️", appimage: "🚀", flatpakref: "🫧", flatpak: "🫧",
@@ -207,7 +215,7 @@
   }
 
   function clearLog() {
-    $("log").innerHTML = '<span class="empty">Le journal d\'installation apparaîtra ici…</span>';
+    $("log").innerHTML = '<span class="empty">' + t("log_empty") + "</span>";
     $("statusBar").style.display = "none";
   }
 
@@ -225,21 +233,21 @@
 
   // ------------------------------- Selection de fichier
   async function pickFile() {
-    if (!dialogOpen) { toast("Sélecteur de fichiers indisponible.", "err"); return; }
+    if (!dialogOpen) { toast(t("toast_filepicker_unavailable"), "err"); return; }
     try {
       const selected = await dialogOpen({
         multiple: false,
         directory: false,
-        title: "Choisir un fichier à installer",
+        title: t("picker_title"),
         filters: [
-          { name: "Paquets et applications", extensions: ["pkg.tar.zst", "pkg.tar.xz", "pkg.tar.gz", "AppImage", "flatpakref", "flatpak", "deb", "rpm", "snap", "jar", "vsix", "shell-extension.zip", "run", "exe", "msi"] },
+          { name: t("picker_packages"), extensions: ["pkg.tar.zst", "pkg.tar.xz", "pkg.tar.gz", "AppImage", "flatpakref", "flatpak", "deb", "rpm", "snap", "jar", "vsix", "shell-extension.zip", "run", "exe", "msi"] },
           { name: "Archives", extensions: ["zip", "7z", "tar", "gz", "xz", "zst", "bz2", "tgz"] },
-          { name: "Tous les fichiers", extensions: ["*"] },
+          { name: t("picker_all"), extensions: ["*"] },
         ],
       });
       if (selected) loadFile(typeof selected === "string" ? selected : selected.path);
     } catch (e) {
-      toast("Erreur du sélecteur : " + e, "err");
+      toast(t("toast_filepicker_error") + e, "err");
     }
   }
 
@@ -273,7 +281,7 @@
 
     const btn = $("installBtn");
     btn.disabled = !info.supported || state.busy;
-    btn.textContent = info.supported ? "🚀 Installer" : "⛔ Format non pris en charge";
+    btn.textContent = info.supported ? t("install_btn") : t("install_unsupported");
   }
 
   function resetFile() {
@@ -287,9 +295,9 @@
   function askConfirm(info) {
     return new Promise((resolve) => {
       const modal = $("modal");
-      $("modalTitle").textContent = "Confirmer l'installation";
-      $("modalOk").textContent = "Installer";
-      $("modalText").textContent = `${info.label} — ${info.name}. ${info.needs_root ? "Une authentification administrateur sera demandée." : "L'installation se fera dans votre dossier utilisateur."}`;
+      $("modalTitle").textContent = t("confirm_modal_title");
+      $("modalOk").textContent = t("confirm_modal_ok");
+      $("modalText").textContent = `${info.label} — ${info.name}. ${info.needs_root ? t("confirm_root") : t("confirm_user")}`;
       $("modalCmd").textContent = info.path;
       modal.classList.add("show");
 
@@ -307,9 +315,9 @@
   function askUninstall(app) {
     return new Promise((resolve) => {
       const modal = $("modal");
-      $("modalTitle").textContent = "Désinstaller " + app.name;
-      $("modalOk").textContent = "Désinstaller";
-      $("modalText").textContent = "Les fichiers créés par Clickpart vont être supprimés. Aucun autre logiciel ne sera touché.";
+      $("modalTitle").textContent = t("uninstall_modal_title") + " " + app.name;
+      $("modalOk").textContent = t("uninstall_modal_ok");
+      $("modalText").textContent = t("uninstall_modal_text");
       $("modalCmd").textContent = app.location;
       modal.classList.add("show");
 
@@ -337,7 +345,7 @@
     $("installBtn").disabled = true;
     clearLog();
     if (state.config.open_log_automatically) $("log").style.display = "block";
-    setStatus("Installation en cours…", "run");
+    setStatus(t("status_installing"), "run");
     $("installProgress").removeAttribute("value"); // indeterminate until a percentage shows up
     $("installProgress").style.display = "";
 
@@ -348,17 +356,17 @@
         scope: $("scope").value,
       });
       if (res.success) {
-        setStatus("Installation réussie", "ok");
-        toast("Installation réussie ✔", "ok");
+        setStatus(t("status_success"), "ok");
+        toast(t("toast_success"), "ok");
         logLine("\n✔ " + res.message, "phase");
       } else {
-        setStatus("Échec de l'installation", "err");
+        setStatus(t("status_failure"), "err");
         toast(res.message, "err");
         logLine("\n✖ " + res.message, "phase");
       }
       if (res.details) logLine(res.details, "stdout");
     } catch (e) {
-      setStatus("Échec de l'installation", "err");
+      setStatus(t("status_failure"), "err");
       toast(String(e), "err");
       logLine("\n✖ " + e, "phase");
     } finally {
@@ -383,7 +391,7 @@
     const list = $("historyList");
     const entries = state.history || [];
     if (!entries.length) {
-      list.innerHTML = '<div class="empty-state">Aucune installation pour le moment.</div>';
+      list.innerHTML = '<div class="empty-state">' + t("history_empty") + "</div>";
       return;
     }
     list.innerHTML = "";
@@ -412,7 +420,7 @@
       state.apps = await invoke("list_installed");
       renderApps();
     } catch (e) {
-      list.innerHTML = '<div class="empty-state">Impossible de lister les applications.</div>';
+      list.innerHTML = '<div class="empty-state">' + t("apps_error") + "</div>";
     }
   }
 
@@ -420,7 +428,7 @@
     const list = $("appsList");
     const apps = state.apps || [];
     if (!apps.length) {
-      list.innerHTML = '<div class="empty-state">Aucune application détectée dans ~/.local.</div>';
+      list.innerHTML = '<div class="empty-state">' + t("apps_empty") + "</div>";
       return;
     }
     list.innerHTML = "";
@@ -433,7 +441,7 @@
           <div class="h-file"></div>
           <div class="h-meta"></div>
         </div>
-        <button class="btn danger" style="padding:6px 12px;font-size:12px;align-self:center">Désinstaller</button>`;
+        <button class="btn danger" style="padding:6px 12px;font-size:12px;align-self:center">${t("uninstall_modal_ok")}</button>`;
       row.querySelector(".h-file").textContent = app.name;
       row.querySelector(".h-meta").textContent = app.location;
       row.querySelector("button").addEventListener("click", () => uninstall(app));
@@ -472,7 +480,7 @@
     state.config.update_frequency = $("updateFreq").value;
     try {
       await invoke("save_config", { config: state.config });
-      toast("Réglages enregistrés.", "ok");
+      toast(t("toast_settings"), "ok");
     } catch (e) {
       toast(String(e), "err");
     }
@@ -525,21 +533,21 @@
   }
 
   function showUpdateModal(tag, body, url, apiSource) {
-    $("updateVersion").textContent = `Version ${tag} (actuelle : ${APP_VERSION})`;
-    $("updateChangelog").textContent = body || "Aucun descriptif de version.";
+    $("updateVersion").textContent = t("update_current_version", { tag, current: APP_VERSION });
+    $("updateChangelog").textContent = body || t("update_no_changelog");
     const back = $("updateModalBack");
     back.classList.add("show");
     const close = () => back.classList.remove("show");
     $("updateSkip").onclick = () => close();
-    $("updateInstall").textContent = `Installer la v${tag} et redémarrer`;
+    $("updateInstall").textContent = t("update_modal_install", { version: tag.replace(/^v/, "") });
     $("updateInstall").onclick = async () => {
       close();
       try {
         const apiUrl = apiSource || "https://api.github.com/repos/Estemobs/Clickpart/releases/latest";
         await invoke("update_app", { apiUrl });
-        toast("Mise à jour installée, redémarrage…", "ok");
+        toast(t("toast_update_success"), "ok");
       } catch (e) {
-        toast("Echec de la mise à jour : " + e, "err");
+        toast(t("toast_update_fail") + e, "err");
       }
     };
     back.onclick = (e) => { if (e.target === back) close(); };
@@ -550,13 +558,13 @@
     try {
       const sys = await invoke("system_info");
       state.system = sys;
-      $("sysInfo").innerHTML = `<b>${sys.distro}</b><br>noyau ${sys.kernel}`;
+      $("sysInfo").innerHTML = `<b>${sys.distro}</b><br>${t("kernel")} ${sys.kernel}`;
       const tools = sys.tools.map((t) =>
         `<span style="color:${t.available ? "var(--ok)" : "var(--err)"}">${t.available ? "●" : "○"} ${t.name}</span>`
       ).join(" &nbsp; ");
       $("toolsList").innerHTML = tools;
     } catch (e) {
-      $("sysInfo").textContent = "Système inconnu";
+      $("sysInfo").textContent = t("system_unknown");
     }
   }
 
@@ -568,7 +576,7 @@
   $("refreshAppsBtn").addEventListener("click", loadApps);
   $("saveSettings").addEventListener("click", saveSettings);
   $("clearHistoryBtn").addEventListener("click", async () => {
-    try { await invoke("clear_history"); state.history = []; renderHistory(); toast("Historique vidé."); }
+    try { await invoke("clear_history"); state.history = []; renderHistory(); toast(t("toast_history_cleared")); }
     catch (e) { toast(String(e), "err"); }
   });
   $("tgConfirm").addEventListener("click", () => $("tgConfirm").classList.toggle("on"));

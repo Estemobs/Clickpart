@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Fixed
 - The interface answers again: a table declared twice stopped the whole script from loading (never released)
+- The interface follows the session's language (French or English); its translations were never applied. Messages from the installer itself are still in French
 - The built-in update no longer fails with "missing required key apiUrl"
 
 ## [0.6.9] - 2026-11-19
