@@ -6,7 +6,7 @@
 [![Rust](https://img.shields.io/badge/rust-1.77+-orange.svg)](https://www.rust-lang.org/)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-blue.svg)](https://tauri.app/)
 
-Clickpart is a lightweight, fast, and native GUI installer for Linux, built with Tauri and Rust. It registers as the default handler for package file types, allowing you to install supported files with a simple double-click — no terminal required.
+Clickpart is a lightweight, fast, and native GUI installer for Linux, built with Tauri and Rust. It adds itself to "Open with" for package file types, so you can install them from your file manager — no terminal required.
 
 ## Features
 

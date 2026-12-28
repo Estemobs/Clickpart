@@ -91,7 +91,7 @@ clickpart application.AppImage
 
 ### Configuration
 
-Au premier lancement, Clickpart propose de devenir le gestionnaire par défaut pour les types de fichiers supportés.
+Lancé depuis une AppImage, Clickpart propose dans **Réglages** de s'ajouter au menu et à « Ouvrir avec » pour les types de fichiers pris en charge. Les applications par défaut que vous avez choisies ne changent pas ; pour un type de fichier sans choix explicite, le bureau peut prendre Clickpart.
 
 Les réglages sont stockés dans `~/.config/clickpart/config.json` :
 

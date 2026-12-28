@@ -8,12 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- **Settings** has a button to add the running AppImage to the menu and to "Open with"
 - Local `.snap` packages are installed with `snap install --dangerous` on Debian, Ubuntu and wherever snapd is installed
 - GNOME Shell extensions (`.shell-extension.zip`) are installed with `gnome-extensions install` instead of being extracted as a plain archive
 - Real install progress bar: the percentage printed by pacman, flatpak, curl or tar is read from their output; the bar stays indeterminate until a percentage shows up
 - AppImage menu entries keep the application's own name, categories and MIME types (so "Open with" works), and its icon is found even when `.DirIcon` is a symlink
 
 ### Fixed
+- Installing an AppImage that is already in `~/.local/bin` no longer empties it
+- AppImages built with linuxdeploy, whose `.desktop` file and icon are symlinks, keep their name, icon and MIME types once installed
+- The menu entry declares MIME types that exist, so "Open with" offers Clickpart for Flatpak, AppImage, `.deb`, `.rpm`, `.exe`, `.msi` and archives; shell scripts and bare executables, which it cannot install, are no longer claimed
 - The interface answers again: a table declared twice stopped the whole script from loading (never released)
 - The interface follows the session's language (French or English); its translations were never applied. Messages from the installer itself are still in French
 - The built-in update no longer fails with "missing required key apiUrl"

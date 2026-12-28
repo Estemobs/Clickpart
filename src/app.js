@@ -82,6 +82,7 @@
       update_no_changelog: "Aucun descriptif de version.",
       update_current_version: "Version {tag} (actuelle : {current})",
       kernel: "noyau",
+      self_install: "🖥️ Ajouter Clickpart au menu et à « Ouvrir avec »",
       pkexec_note: "Les opérations système utilisent",
       loading: "Chargement…",
       system_unknown: "Système inconnu",
@@ -155,6 +156,7 @@
       update_no_changelog: "No release notes.",
       update_current_version: "Version {tag} (current: {current})",
       kernel: "kernel",
+      self_install: "🖥️ Add Clickpart to the menu and to “Open with”",
       pkexec_note: "System operations use",
       loading: "Loading…",
       system_unknown: "Unknown system",
@@ -614,6 +616,16 @@
     await loadSystem();
     await loadHistory();
     await loadApps();
+    try {
+      const self = await invoke("uninstalled_self");
+      if (self) {
+        $("selfInstall").style.display = "";
+        $("selfInstallBtn").onclick = () => {
+          document.querySelector('[data-view="install"]').click();
+          loadFile(self);
+        };
+      }
+    } catch (_) {}
     await checkForUpdate();
     try {
       const startup = await invoke("startup_file");

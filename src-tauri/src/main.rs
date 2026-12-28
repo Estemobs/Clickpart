@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -606,6 +606,30 @@ fn startup_file() -> Option<String> {
     std::env::args().skip(1).find(|arg| !arg.starts_with('-'))
 }
 
+/// The AppImage Clickpart runs from, unless it is already in ~/.local/bin.
+/// Installing it like any other AppImage adds the menu entry and the MIME types.
+#[tauri::command]
+fn uninstalled_self() -> Option<String> {
+    // Inherited from another AppImage (a terminal, a file manager) otherwise
+    let mounted = fs::canonicalize(std::env::var_os("APPDIR")?).ok()?;
+    if !std::env::current_exe().ok()?.starts_with(mounted) {
+        return None;
+    }
+    let appimage = fs::canonicalize(std::env::var_os("APPIMAGE")?).ok()?;
+    let installed = fs::canonicalize(home().join(".local/bin")).is_ok_and(|bin| appimage.starts_with(bin));
+    (!installed).then(|| appimage.to_string_lossy().to_string())
+}
+
+/// Copies `src` to `dest`, except onto itself: that would empty the file.
+fn copy_unless_same(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if let (Ok(a), Ok(b)) = (fs::metadata(src), fs::metadata(dest)) {
+        if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+            return Ok(());
+        }
+    }
+    fs::copy(src, dest).map(|_| ())
+}
+
 #[tauri::command]
 fn system_info() -> SystemInfo {
     let distro_raw = fs::read_to_string("/etc/os-release")
@@ -1131,7 +1155,7 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
     let dest = bin_dir.join(&name);
 
     phase(app, "Copie de l'AppImage dans ~/.local/bin…");
-    fs::copy(src, &dest).map_err(|e| format!("Copie impossible : {}", e))?;
+    copy_unless_same(src, &dest).map_err(|e| format!("Copie impossible : {}", e))?;
     let mut perms = fs::metadata(&dest)
         .map_err(|e| e.to_string())?
         .permissions();
@@ -1151,6 +1175,7 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
     let _ = fs::create_dir_all(&tmp);
     let root = tmp.join("squashfs-root");
     extract_from_appimage(&dest, &tmp, "*.desktop");
+    follow_extracted_links(&root, |target| extract_from_appimage(&dest, &tmp, target));
     let embedded = embedded_desktop(&root);
     let icon_name = embedded.as_deref().and_then(|d| desktop_entry_field(d, "Icon="));
     if let Some(icon) = icon_name.as_deref() {
@@ -1159,6 +1184,7 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
         }
     }
     extract_from_appimage(&dest, &tmp, ".DirIcon");
+    follow_extracted_links(&root, |target| extract_from_appimage(&dest, &tmp, target));
 
     let mut icon_value = "application-x-executable".to_string();
     if let Some(found) = find_appimage_icon(&root, icon_name.as_deref()) {
@@ -1212,8 +1238,47 @@ fn extract_from_appimage(appimage: &Path, dir: &Path, pattern: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The .desktop file at the root of an extracted AppImage, if any.
+/// The path, relative to the image, that the symlink `link` points to; None if
+/// it is absolute or leaves the image. `link` is relative to the image too.
+fn link_target_in_image(link: &Path, target: &Path) -> Option<PathBuf> {
+    let mut resolved = link.parent()?.to_path_buf();
+    for part in target.components() {
+        match part {
+            Component::Normal(name) => resolved.push(name),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !resolved.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(resolved)
+}
+
+/// Extracting one file brings a symlink without what it points to, and
+/// linuxdeploy images only have symlinks at their root: extracts the missing
+/// targets of the root symlinks, through a few levels of links.
+fn follow_extracted_links(root: &Path, extract: impl Fn(&str) -> bool) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    let links: Vec<PathBuf> = entries.flatten().map(|e| PathBuf::from(e.file_name())).collect();
+    for mut link in links {
+        for _ in 0..5 {
+            let Ok(target) = fs::read_link(root.join(&link)) else { break };
+            let Some(next) = link_target_in_image(&link, &target) else { break };
+            if fs::symlink_metadata(root.join(&next)).is_err() {
+                extract(&next.to_string_lossy());
+            }
+            link = next;
+        }
+    }
+}
+
+/// The .desktop file at the root of an extracted AppImage, if any. Like the
+/// icon, a symlink that leaves the image is ignored.
 fn embedded_desktop(root: &Path) -> Option<String> {
+    let root = &fs::canonicalize(root).ok()?;
     let mut entries: Vec<PathBuf> = fs::read_dir(root)
         .ok()?
         .flatten()
@@ -1221,7 +1286,11 @@ fn embedded_desktop(root: &Path) -> Option<String> {
         .filter(|p| p.extension().map(|e| e == "desktop").unwrap_or(false))
         .collect();
     entries.sort();
-    entries.into_iter().find_map(|p| fs::read_to_string(p).ok())
+    entries
+        .into_iter()
+        .filter_map(|p| fs::canonicalize(p).ok())
+        .filter(|real| real.starts_with(root))
+        .find_map(|p| fs::read_to_string(p).ok())
 }
 
 /// Finds the icon of an extracted AppImage: the file named by the embedded
@@ -1774,6 +1843,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             detect_format,
             startup_file,
+            uninstalled_self,
             system_info,
             list_installed,
             uninstall_app,
@@ -1935,6 +2005,17 @@ mod tests {
     }
 
     #[test]
+    fn own_desktop_entries_declare_the_same_mime_types() {
+        let mime = |entry: &str| desktop_field(entry, "MimeType=").unwrap();
+        let appimage = include_str!("../../packaging/appimage/org.clickpart.Clickpart.desktop");
+        assert_eq!(mime(appimage), mime(include_str!("../../data/clickpart.desktop")));
+        // Kept when Clickpart installs its own AppImage, and the file reaches the app
+        let entry = appimage_desktop_entry(Some(appimage), "Clickpart", "/x/Clickpart.AppImage", "icon");
+        assert!(entry.contains(&mime(appimage)));
+        assert!(entry.contains(" %f\n"), "{entry}");
+    }
+
+    #[test]
     fn detect_unknown_extension() {
         let path = temp_path("sample.unknown");
         fs::write(&path, b"test").unwrap();
@@ -2019,6 +2100,55 @@ mod tests {
         let bare = appimage_desktop_entry(None, "Tool", "/bin/tool", "application-x-executable");
         assert!(bare.contains("Name=Tool\n") && bare.contains("Categories=Utility;\n"));
         assert!(!bare.contains("MimeType="));
+    }
+
+    #[test]
+    fn copying_a_file_onto_itself_keeps_it() {
+        let file = temp_path("same.AppImage");
+        let link = temp_path("same-link.AppImage");
+        let _ = fs::remove_file(&link);
+        fs::write(&file, "content").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        copy_unless_same(&file, &file).unwrap();
+        copy_unless_same(&link, &file).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "content");
+        let other = temp_path("other.AppImage");
+        copy_unless_same(&file, &other).unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "content");
+        for f in [file, link, other] {
+            fs::remove_file(f).unwrap();
+        }
+    }
+
+    #[test]
+    fn extracted_links_bring_their_targets() {
+        use std::os::unix::fs::symlink;
+        let root = temp_path("appimage-links");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        // As linuxdeploy builds them: only links at the root, .DirIcon through two
+        symlink("usr/share/applications/app.desktop", root.join("app.desktop")).unwrap();
+        symlink("app.png", root.join(".DirIcon")).unwrap();
+        symlink("../secret.desktop", root.join("evil.desktop")).unwrap();
+        symlink("/etc/os-release", root.join("absolute.desktop")).unwrap();
+        let asked = std::cell::RefCell::new(Vec::new());
+        follow_extracted_links(&root, |target| {
+            asked.borrow_mut().push(target.to_string());
+            let path = root.join(target);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if target == "app.png" {
+                symlink("usr/share/icons/app.png", &path).unwrap();
+            } else {
+                fs::write(&path, "[Desktop Entry]\nName=App\n").unwrap();
+            }
+            true
+        });
+        let mut asked = asked.into_inner();
+        asked.sort();
+        assert_eq!(asked, ["app.png", "usr/share/applications/app.desktop", "usr/share/icons/app.png"]);
+        assert_eq!(embedded_desktop(&root).unwrap(), "[Desktop Entry]\nName=App\n");
+        assert!(find_appimage_icon(&root, None).unwrap().ends_with("usr/share/icons/app.png"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
