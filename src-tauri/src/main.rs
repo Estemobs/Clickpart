@@ -429,6 +429,16 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
             true,
             None,
         )
+    } else if lower.ends_with(".shell-extension.zip") {
+        (
+            "gnome-extension",
+            "Extension GNOME Shell",
+            "Installe l'extension avec gnome-extensions install.",
+            false,
+            true,
+            true,
+            None,
+        )
     } else if lower.ends_with(".tar.zst")
         || lower.ends_with(".tar.xz")
         || lower.ends_with(".tar.gz")
@@ -1658,6 +1668,25 @@ fn install_vsix(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
     })
 }
 
+fn install_gnome_extension(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+    if !has_cmd("gnome-extensions") {
+        return Err("gnome-extensions est introuvable : GNOME Shell est requis.".into());
+    }
+    phase(app, "Installation de l'extension GNOME Shell…");
+    let args = vec!["install".to_string(), "--force".to_string(), path.to_string()];
+    let (code, tail) = run_stream(app, "gnome-extensions", &args, None)?;
+    Ok(InstallResult {
+        success: code == 0,
+        // A running shell only discovers new extensions at the next login
+        message: if code == 0 {
+            "Extension installée. Reconnectez-vous à votre session, puis activez-la dans l'application Extensions.".into()
+        } else {
+            format!("gnome-extensions a échoué (code {}).", code)
+        },
+        details: tail,
+    })
+}
+
 fn launch_wine(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
     if !has_cmd("wine") {
         return Err("wine est introuvable.".into());
@@ -1687,6 +1716,7 @@ async fn install(app: AppHandle, path: String, format: String, scope: String) ->
             "pkgbuild" => install_pkgbuild(&app, &path_for_task),
             "jar" => launch_jar(&app, &path_for_task),
             "vsix" => install_vsix(&app, &path_for_task),
+            "gnome-extension" => install_gnome_extension(&app, &path_for_task),
             "windows" => launch_wine(&app, &path_for_task),
             "run" => Err(
                 "Les scripts .run sont interactifs : lancez-le dans un terminal avec « sh fichier.run »."
@@ -1854,6 +1884,24 @@ mod tests {
         );
         assert_eq!(confined_target(Path::new("/usr/bin/ls"), &opt, &bin), None);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn detect_gnome_extension_is_not_a_plain_archive() {
+        let dir = std::env::temp_dir().join(format!("clickpart-gnome-ext-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (name, expected) in [
+            ("demo@example.org.v3.shell-extension.zip", "gnome-extension"),
+            ("Demo.Shell-Extension.ZIP", "gnome-extension"),
+            ("demo.zip", "archive"),
+        ] {
+            let file = dir.join(name);
+            fs::write(&file, b"x").unwrap();
+            let info = detect_inner(&file.to_string_lossy(), true, false, false).unwrap();
+            assert_eq!(info.format, expected, "{name}");
+            assert!(info.supported && !info.needs_root);
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

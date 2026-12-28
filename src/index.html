@@ -668,7 +668,7 @@
 
   const icons = {
     pacman: "🗃️", appimage: "🚀", flatpakref: "🫧", flatpak: "🫧",
-    archive: "🗜️", pkgbuild: "🔨", jar: "☕", vsix: "🧩",
+    archive: "🗜️", pkgbuild: "🔨", jar: "☕", vsix: "🧩", "gnome-extension": "🧩",
     windows: "🍷", run: "⚙️", deb: "📦", rpm: "📦", unknown: "❓",
   };
 
@@ -732,7 +732,7 @@
         directory: false,
         title: "Choisir un fichier à installer",
         filters: [
-          { name: "Paquets et applications", extensions: ["pkg.tar.zst", "pkg.tar.xz", "pkg.tar.gz", "AppImage", "flatpakref", "flatpak", "deb", "rpm", "jar", "vsix", "run", "exe", "msi"] },
+          { name: "Paquets et applications", extensions: ["pkg.tar.zst", "pkg.tar.xz", "pkg.tar.gz", "AppImage", "flatpakref", "flatpak", "deb", "rpm", "jar", "vsix", "shell-extension.zip", "run", "exe", "msi"] },
           { name: "Archives", extensions: ["zip", "7z", "tar", "gz", "xz", "zst", "bz2", "tgz"] },
           { name: "Tous les fichiers", extensions: ["*"] },
         ],
