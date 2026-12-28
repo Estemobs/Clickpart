@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 - Real install progress bar: the percentage printed by pacman, flatpak, curl or tar is read from their output; the bar stays indeterminate until a percentage shows up
 - AppImage menu entries keep the application's own name, categories and MIME types (so "Open with" works), and its icon is found even when `.DirIcon` is a symlink
 
+### Fixed
+- The interface answers again: a table declared twice stopped the whole script from loading (never released)
+- The built-in update no longer fails with "missing required key apiUrl"
+
 ## [0.6.9] - 2026-11-19
 
 ### Fixed
