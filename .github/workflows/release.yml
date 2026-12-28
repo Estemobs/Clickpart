@@ -35,6 +35,9 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Check the frontend script
+        run: node --check src/app.js
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
