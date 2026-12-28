@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
 ### Added
 - **Settings** has a button to add the running AppImage to the menu and to "Open with"
 - Local `.snap` packages are installed with `snap install --dangerous` on Debian, Ubuntu and wherever snapd is installed

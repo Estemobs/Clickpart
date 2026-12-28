@@ -7,7 +7,7 @@
   const dialogOpen = T.dialog ? T.dialog.open : null;
 
   const $ = (id) => document.getElementById(id);
-  const APP_VERSION = "0.6.9";
+  const APP_VERSION = "0.8.0";
   const state = {
     file: null,
     busy: false,

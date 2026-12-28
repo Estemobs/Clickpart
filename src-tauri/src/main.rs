@@ -2103,6 +2103,17 @@ mod tests {
     }
 
     #[test]
+    fn version_is_the_same_everywhere() {
+        // The update dialog compares APP_VERSION with the latest release tag
+        let version = env!("CARGO_PKG_VERSION");
+        assert!(include_str!("../../src/app.js").contains(&format!("APP_VERSION = \"{version}\"")));
+        assert!(include_str!("../../src/index.html").contains(&format!("Clickpart v{version} ")));
+        for json in [include_str!("../tauri.conf.json"), include_str!("../../package.json")] {
+            assert!(json.contains(&format!("\"version\": \"{version}\"")));
+        }
+    }
+
+    #[test]
     fn copying_a_file_onto_itself_keeps_it() {
         let file = temp_path("same.AppImage");
         let link = temp_path("same-link.AppImage");
