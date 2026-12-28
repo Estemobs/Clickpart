@@ -1,89 +1,56 @@
 # Maintainer: Clickpart Contributors
-pkgname=clickpart
-pkgver=0.1.0
+# Repackages the program of the published AppImage, with the system's GTK and WebKitGTK.
+pkgname=clickpart-bin
+pkgver=0.8.0
 pkgrel=1
-pkgdesc="Universal graphical installer for Linux: double-click .flatpakref, .AppImage, .pkg.tar.zst and more to install them"
-arch=('any')
-url="https://github.com/clickpart/clickpart"
+pkgdesc="Universal graphical installer for Linux packages, AppImages, Flatpaks and archives"
+arch=('x86_64')
+url="https://github.com/Estemobs/Clickpart"
 license=('GPL-3.0-or-later')
 depends=(
-  'python'
-  'python-gobject'
-  'gtk4'
-  'libadwaita'
-  'python-magic'
-  'flatpak'
-  'pacman'
-  'polkit'
-  'shared-mime-info'
-  'desktop-file-utils'
+  'cairo'
+  'dbus'
+  'gcc-libs'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libsoup3'
+  'webkit2gtk-4.1'
 )
 optdepends=(
-  'snapd: for Snap package support'
-  'code: for VSIX extension support'
-  'gnome-extensions-app: for GNOME Shell extension support'
-  'wine: for Windows application support'
-  'bottles: for Windows application support (recommended)'
-  'jre-openjdk: for JAR file support'
-  'debtap: for DEB package conversion (disabled by default)'
-  'rpm2arch: for RPM package conversion'
+  'polkit: install pacman and Snap packages'
+  'flatpak: install Flatpak applications'
+  'base-devel: build PKGBUILD folders'
+  'unzip: extract .zip archives'
+  '7zip: extract .7z archives'
+  'java-runtime: start .jar applications'
+  'wine: start Windows installers'
+  'code: install VS Code extensions'
+  'gnome-shell: install GNOME Shell extensions'
+  'snapd: install Snap packages'
+  'desktop-file-utils: refresh the menu after an installation'
 )
-makedepends=('git')
-source=("git+https://github.com/clickpart/clickpart.git#tag=v${pkgver}")
-sha256sums=('SKIP')
+provides=('clickpart')
+conflicts=('clickpart')
+options=('!strip' '!debug')
+_appimage="Clickpart-${pkgver}-x86_64.AppImage"
+source=("${url}/releases/download/v${pkgver}/${_appimage}")
+sha256sums=('de4ec3bca39fccff99e2d84b45fe2722d7caa230b55cfeb96bcf5acd4af8508c')
+
+prepare() {
+  chmod +x "${_appimage}"
+  "./${_appimage}" --appimage-extract >/dev/null
+}
 
 package() {
-  cd "${srcdir}/${pkgname}"
-  
-  # Install main script
-  install -Dm755 src/main.py "${pkgdir}/usr/bin/clickpart"
-  
-  # Install Python modules
-  install -dm755 "${pkgdir}/usr/lib/python3.13/site-packages/clickpart"
-  cp -r src/* "${pkgdir}/usr/lib/python3.13/site-packages/clickpart/"
-  
-  # Create wrapper script that sets Python path
-  cat > "${pkgdir}/usr/bin/clickpart" << 'EOF'
-#!/bin/sh
-export PYTHONPATH="/usr/lib/python3.13/site-packages/clickpart:${PYTHONPATH}"
-exec python3 -m clickpart.main "$@"
-EOF
-  chmod 755 "${pkgdir}/usr/bin/clickpart"
-  
-  # Install desktop file
-  install -Dm644 data/clickpart.desktop "${pkgdir}/usr/share/applications/clickpart.desktop"
-  
-  # Install metainfo
-  install -Dm644 data/clickpart.metainfo.xml "${pkgdir}/usr/share/metainfo/org.clickpart.Clickpart.metainfo.xml"
-  
-  # Install icon
-  install -Dm644 data/icons/clickpart.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/clickpart.svg"
-  
-  # Install polkit policy
-  install -Dm644 data/polkit/org.clickpart.policy "${pkgdir}/usr/share/polkit-1/actions/org.clickpart.policy"
-  
-  # Install MIME types (handled by desktop file)
-  
-  # Install bash completion
-  install -dm755 "${pkgdir}/usr/share/bash-completion/completions"
-  cat > "${pkgdir}/usr/share/bash-completion/completions/clickpart" << 'EOF'
-_clickpart() {
-  local cur prev opts
-  COMPREPLY=()
-  cur="${COMP_WORDS[COMP_CWORD]}"
-  prev="${COMP_WORDS[COMP_CWORD-1]}"
-  opts="--config --version"
-  
-  if [[ ${cur} == -* ]]; then
-    COMPREPLY=( $(compgen -W "${opts}" -- ${cur}) )
-    return 0
-  fi
-  
-  # Complete files with supported extensions
-  COMPREPLY=( $(compgen -f -X '!*.@(pkg.tar.zst|pkg.tar.xz|pkg.tar.gz|flatpakref|flatpak|AppImage|appimage|snap|vsix|run|sh|exe|msi|jar|tar.gz|tar.xz|zip|deb|rpm)' -- ${cur}) )
-}
-complete -F _clickpart clickpart
-EOF
+  cd squashfs-root/usr
+  local id=org.clickpart.Clickpart
+  install -Dm755 bin/clickpart "${pkgdir}/usr/bin/clickpart"
+  install -Dm644 "share/applications/${id}.desktop" -t "${pkgdir}/usr/share/applications"
+  install -Dm644 "share/metainfo/${id}.metainfo.xml" -t "${pkgdir}/usr/share/metainfo"
+  install -Dm644 "share/icons/hicolor/256x256/apps/${id}.png" -t "${pkgdir}/usr/share/icons/hicolor/256x256/apps"
 }
 
 # vim:set ts=2 sw=2 et:

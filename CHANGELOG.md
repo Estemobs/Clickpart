@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Fixed
+- The Arch `PKGBUILD` packages the current application (`clickpart-bin`, from the published AppImage) instead of the abandoned Python version, and the README no longer mentions AUR packages that do not exist
+
 ## [0.8.0] - 2026-12-28
 
 ### Added
