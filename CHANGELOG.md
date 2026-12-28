@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Changed
+- Messages from the installer itself (file formats, steps, results, errors) and the installation history follow the session's language, French or English
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

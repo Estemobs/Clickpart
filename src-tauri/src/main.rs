@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -15,25 +16,50 @@ use tauri::{AppHandle, Emitter};
 // Modeles partages avec le frontend
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// A message for the user: the frontend looks `key` up in its translations
+/// (`TR` in `src/app.js`) and fills the `{placeholders}` with `params`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Msg {
+    pub key: String,
+    #[serde(default)]
+    pub params: BTreeMap<String, String>,
+}
+
+/// `msg!("key", name = value, …)`; a test checks that every key is translated.
+macro_rules! msg {
+    ($key:literal $(, $name:ident = $value:expr)* $(,)?) => {
+        Msg {
+            key: $key.to_string(),
+            params: BTreeMap::from([$((stringify!($name).to_string(), $value.to_string())),*]),
+        }
+    };
+}
+
+/// Text that cannot be translated: a tool's output, a system error.
+fn raw(text: impl ToString) -> Msg {
+    msg!("raw", text = text)
+}
+
+#[derive(Serialize, Clone, Debug)]
 pub struct FileInfo {
     pub path: String,
     pub name: String,
     pub size: u64,
     pub format: String,
-    pub label: String,
-    pub description: String,
+    pub label: Msg,
+    pub description: Msg,
     pub needs_root: bool,
     pub supported: bool,
     pub distro_compatible: bool,
-    pub distro_notes: Option<String>,
+    pub distro_notes: Option<Msg>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct InstallResult {
     pub success: bool,
-    pub message: String,
-    pub details: String,
+    pub message: Msg,
+    /// Shown one after the other in the log.
+    pub details: Vec<Msg>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -50,7 +76,12 @@ pub struct HistoryEntry {
     pub file: String,
     pub format: String,
     pub status: String,
+    /// Plain text written by versions up to 0.8.0, empty since. It stays because
+    /// those versions would drop the whole history without it.
+    #[serde(default)]
     pub message: String,
+    #[serde(default)]
+    pub msg: Option<Msg>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -254,15 +285,8 @@ fn for_each_line<R: BufRead>(reader: &mut R, mut f: impl FnMut(String)) {
     }
 }
 
-fn phase(app: &AppHandle, message: &str) {
-    let _ = app.emit("install-phase", message.to_string());
-    let _ = app.emit(
-        "install-log",
-        LogLine {
-            stream: "phase".into(),
-            line: format!("▶ {}", message),
-        },
-    );
+fn phase(app: &AppHandle, message: Msg) {
+    let _ = app.emit("install-phase", message);
 }
 
 fn run_stream(
@@ -270,7 +294,7 @@ fn run_stream(
     program: &str,
     args: &[String],
     cwd: Option<&Path>,
-) -> Result<(i32, String), String> {
+) -> Result<(i32, String), Msg> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdout(Stdio::piped())
@@ -290,7 +314,7 @@ fn run_stream(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Impossible de lancer « {} » : {}", program, e))?;
+        .map_err(|e| msg!("err_spawn", program = program, error = e))?;
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -310,7 +334,7 @@ fn run_stream(
 
     let status = child
         .wait()
-        .map_err(|e| format!("Erreur pendant l'attente de « {} » : {}", program, e))?;
+        .map_err(|e| msg!("err_wait", program = program, error = e))?;
 
     for h in handles {
         let _ = h.join();
@@ -325,7 +349,7 @@ fn run_stream(
     Ok((code, text))
 }
 
-fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
+fn spawn_detached(program: &str, args: &[String]) -> Result<(), Msg> {
     Command::new(program)
         .args(args)
         .stdout(Stdio::null())
@@ -333,16 +357,16 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
         .stdin(Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Impossible de lancer « {} » : {}", program, e))
+        .map_err(|e| msg!("err_spawn", program = program, error = e))
 }
 
 // ---------------------------------------------------------------------------
 // Detection de format avec compatibilité par distribution
 // ---------------------------------------------------------------------------
 
-fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> Result<FileInfo, String> {
+fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> Result<FileInfo, Msg> {
     let p = Path::new(path);
-    let meta = fs::metadata(p).map_err(|e| format!("Fichier introuvable : {}", e))?;
+    let meta = fs::metadata(p).map_err(|e| msg!("err_file_not_found", error = e))?;
     let name = p
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -355,18 +379,18 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
         if p.join("PKGBUILD").is_file() {
             (
                 "pkgbuild",
-                "Dossier PKGBUILD",
-                "Compile le paquet avec makepkg puis l'installe avec pacman.",
+                msg!("label_pkgbuild_dir"),
+                msg!("desc_pkgbuild"),
                 true,
                 true,
                 is_arch,
-                if is_arch { None } else { Some("PKGBUILD uniquement pour Arch-based".into()) },
+                if is_arch { None } else { Some(msg!("note_arch_only")) },
             )
         } else {
             (
                 "unknown",
-                "Dossier",
-                "Ce dossier ne contient pas de PKGBUILD.",
+                msg!("label_dir"),
+                msg!("desc_dir"),
                 false,
                 false,
                 false,
@@ -376,12 +400,12 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower == "pkgbuild" || lower.starts_with("pkgbuild") {
         (
             "pkgbuild",
-            "Fichier PKGBUILD",
-            "Compile le paquet avec makepkg puis l'installe avec pacman.",
+            msg!("label_pkgbuild"),
+            msg!("desc_pkgbuild"),
             true,
             true,
             is_arch,
-            if is_arch { None } else { Some("PKGBUILD uniquement pour Arch-based".into()) },
+            if is_arch { None } else { Some(msg!("note_arch_only")) },
         )
     } else if lower.ends_with(".pkg.tar.zst")
         || lower.ends_with(".pkg.tar.xz")
@@ -392,18 +416,18 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     {
         (
             "pacman",
-            "Paquet Arch (pacman)",
-            "Installe le paquet avec pacman -U (authentification administrateur requise).",
+            msg!("label_pacman"),
+            msg!("desc_pacman"),
             true,
             true,
             is_arch,
-            if is_arch { None } else { Some("pacman uniquement pour Arch-based".into()) },
+            if is_arch { None } else { Some(msg!("note_arch_only")) },
         )
     } else if lower.ends_with(".appimage") {
         (
             "appimage",
-            "AppImage",
-            "Copie l'AppImage dans ~/.local/bin et crée une entrée de menu.",
+            msg!("label_appimage"),
+            msg!("desc_appimage"),
             false,
             true,
             true,
@@ -412,8 +436,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".flatpakref") {
         (
             "flatpakref",
-            "Référence Flatpak",
-            "Installe l'application depuis sa référence Flatpak.",
+            msg!("label_flatpakref"),
+            msg!("desc_flatpakref"),
             false,
             true,
             true,
@@ -422,8 +446,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".flatpak") {
         (
             "flatpak",
-            "Bundle Flatpak",
-            "Installe le bundle Flatpak local.",
+            msg!("label_flatpak"),
+            msg!("desc_flatpak"),
             false,
             true,
             true,
@@ -432,8 +456,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".shell-extension.zip") {
         (
             "gnome-extension",
-            "Extension GNOME Shell",
-            "Installe l'extension avec gnome-extensions install.",
+            msg!("label_gnome_extension"),
+            msg!("desc_gnome_extension"),
             false,
             true,
             true,
@@ -452,8 +476,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     {
         (
             "archive",
-            "Archive",
-            "Extrait l'archive dans ~/.local/opt et crée une entrée de menu si possible.",
+            msg!("label_archive"),
+            msg!("desc_archive"),
             false,
             true,
             true,
@@ -462,8 +486,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".jar") {
         (
             "jar",
-            "Application Java",
-            "Lance l'application avec java -jar.",
+            msg!("label_jar"),
+            msg!("desc_jar"),
             false,
             true,
             true,
@@ -472,8 +496,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".vsix") {
         (
             "vsix",
-            "Extension VS Code",
-            "Installe l'extension avec code --install-extension.",
+            msg!("label_vsix"),
+            msg!("desc_vsix"),
             false,
             true,
             true,
@@ -482,18 +506,18 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".run") {
         (
             "run",
-            "Script d'installation .run",
-            "Script interactif : Clickpart ne peut pas le piloter sans terminal.",
+            msg!("label_run"),
+            msg!("desc_run"),
             true,
             false,
             true,
-            Some("Installation manuelle requise".into()),
+            Some(msg!("note_manual")),
         )
     } else if lower.ends_with(".exe") || lower.ends_with(".msi") {
         (
             "windows",
-            "Application Windows",
-            "Lance l'installeur avec Wine.",
+            msg!("label_windows"),
+            msg!("desc_windows"),
             false,
             true,
             true,
@@ -502,43 +526,43 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
     } else if lower.ends_with(".deb") {
         (
             "deb",
-            "Paquet Debian",
-            "Format Debian : non installable directement sur Arch Linux.",
+            msg!("label_deb"),
+            msg!("desc_deb"),
             true,
             false,
             is_debian,
-            if is_debian { None } else { Some("Format Debian incompatible avec Arch-based".into()) },
+            if is_debian { None } else { Some(msg!("note_debian_only")) },
         )
     } else if lower.ends_with(".rpm") {
         (
             "rpm",
-            "Paquet RPM",
-            "Format RPM : non installable directement sur Arch Linux.",
+            msg!("label_rpm"),
+            msg!("desc_rpm"),
             true,
             false,
             is_fedora,
-            if is_fedora { None } else { Some("Format RPM incompatible avec Fedora/Red Hat-based".into()) },
+            if is_fedora { None } else { Some(msg!("note_fedora_only")) },
         )
     } else if lower.ends_with(".snap") {
         let usable = is_debian || has_cmd("snap");
         (
             "snap",
-            "Paquet Snap",
+            msg!("label_snap"),
             if usable {
-                "Installe le paquet local avec snap install --dangerous : sa signature n'est pas vérifiée."
+                msg!("desc_snap")
             } else {
-                "Format Snap : snapd est requis et n'est pas installé."
+                msg!("desc_snap_missing")
             },
             true,
             usable,
             usable,
-            if usable { None } else { Some("snapd n'est pas installé".into()) },
+            if usable { None } else { Some(msg!("note_snapd_missing")) },
         )
     } else {
         (
             "unknown",
-            "Format inconnu",
-            "Clickpart ne reconnaît pas ce type de fichier.",
+            msg!("label_unknown"),
+            msg!("desc_unknown"),
             false,
             false,
             false,
@@ -551,8 +575,8 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
         name,
         size: if is_dir { 0 } else { meta.len() },
         format: format.into(),
-        label: label.into(),
-        description: description.into(),
+        label,
+        description,
         needs_root,
         supported,
         distro_compatible: compatible,
@@ -561,7 +585,7 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
 }
 
 #[tauri::command]
-fn detect_format(path: String) -> Result<FileInfo, String> {
+fn detect_format(path: String) -> Result<FileInfo, Msg> {
     let distro_raw = fs::read_to_string("/etc/os-release")
         .ok()
         .and_then(|s| {
@@ -806,20 +830,20 @@ fn list_installed() -> Vec<InstalledApp> {
 }
 
 #[tauri::command]
-fn uninstall_app(desktop: String) -> Result<InstallResult, String> {
+fn uninstall_app(desktop: String) -> Result<InstallResult, Msg> {
     let entry = PathBuf::from(&desktop);
     if entry.parent() != Some(applications_dir().as_path())
         || entry.extension().map(|e| e != "desktop").unwrap_or(true)
     {
-        return Err("Chemin d'entrée de menu invalide.".into());
+        return Err(msg!("err_menu_entry_path"));
     }
-    let content = fs::read_to_string(&entry).map_err(|_| "Entrée de menu introuvable.".to_string())?;
+    let content = fs::read_to_string(&entry).map_err(|_| msg!("err_menu_entry_missing"))?;
     let exec = desktop_field(&content, "Exec=")
         .and_then(|v| exec_program(&v))
         .map(PathBuf::from)
-        .ok_or("Impossible de déterminer le programme à désinstaller.")?;
+        .ok_or_else(|| msg!("err_no_program"))?;
     let target = confined_target(&exec, &home().join(".local/opt"), &home().join(".local/bin"))
-        .ok_or("Le programme associé est introuvable (déjà désinstallé ?).")?;
+        .ok_or_else(|| msg!("err_program_missing"))?;
 
     let mut removed = Vec::new();
     let mut failed = Vec::new();
@@ -848,20 +872,20 @@ fn uninstall_app(desktop: String) -> Result<InstallResult, String> {
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Application".into())
     });
-    let mut details = if removed.is_empty() {
-        "Aucun fichier supprimé.".to_string()
+    let mut details = vec![if removed.is_empty() {
+        msg!("removed_nothing")
     } else {
-        format!("Supprimé :\n{}", removed.join("\n"))
-    };
+        msg!("removed_files", files = removed.join("\n"))
+    }];
     if !failed.is_empty() {
-        details.push_str(&format!("\nÉchecs :\n{}", failed.join("\n")));
+        details.push(msg!("removed_failures", files = failed.join("\n")));
     }
     Ok(InstallResult {
         success: failed.is_empty(),
         message: if failed.is_empty() {
-            format!("{} désinstallé.", name)
+            msg!("uninstalled", name = name)
         } else {
-            format!("Désinstallation de {} incomplète.", name)
+            msg!("uninstalled_partly", name = name)
         },
         details,
     })
@@ -880,13 +904,13 @@ fn get_config() -> Config {
 }
 
 #[tauri::command]
-fn save_config(config: Config) -> Result<(), String> {
+fn save_config(config: Config) -> Result<(), Msg> {
     let file = config_file();
     if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(raw)?;
     }
-    let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    fs::write(&file, json).map_err(|e| e.to_string())
+    let json = serde_json::to_string_pretty(&config).map_err(raw)?;
+    fs::write(&file, json).map_err(raw)
 }
 
 #[tauri::command]
@@ -898,41 +922,41 @@ fn get_history() -> Vec<HistoryEntry> {
 }
 
 #[tauri::command]
-fn clear_history() -> Result<(), String> {
+fn clear_history() -> Result<(), Msg> {
     let file = history_file();
     if file.exists() {
-        fs::remove_file(file).map_err(|e| e.to_string())?;
+        fs::remove_file(file).map_err(raw)?;
     }
     Ok(())
 }
 
 #[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
+fn open_url(url: String) -> Result<(), Msg> {
     std::process::Command::new("xdg-open")
         .arg(&url)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Impossible d'ouvrir l'URL : {}", e))
+        .map_err(|e| msg!("err_open_url", error = e))
 }
 
 /// Telecharge le binaire de la derniere release, remplace l'executable
 /// en cours et relance l'application proprement.
 #[tauri::command]
-fn update_app(api_url: String) -> Result<(), String> {
+fn update_app(api_url: String) -> Result<(), Msg> {
     // En AppImage, current_exe() pointe vers le montage squashfs (lecture seule) :
     // on remplace le fichier .AppImage lui-même via $APPIMAGE.
     let exe = match std::env::var_os("APPIMAGE").map(PathBuf::from) {
         Some(p) if p.is_file() => p,
-        _ => std::env::current_exe().map_err(|e| e.to_string())?,
+        _ => std::env::current_exe().map_err(raw)?,
     };
-    let exe_dir = exe.parent().ok_or("Dossier de l'executable introuvable")?;
+    let exe_dir = exe.parent().ok_or_else(|| msg!("err_exe_dir"))?;
 
     // Recuperer les infos de la release (pour trouver l'asset a telecharger)
     let release: serde_json::Value = {
         let resp = ureq::get(&api_url)
             .call()
-            .map_err(|e| format!("Impossible de contacter l'API de release : {}", e))?;
-        serde_json::from_reader(resp.into_reader()).map_err(|e| e.to_string())?
+            .map_err(|e| msg!("err_release_api", error = e))?;
+        serde_json::from_reader(resp.into_reader()).map_err(raw)?
     };
 
     let asset = pick_update_asset(&release)?;
@@ -944,26 +968,26 @@ fn update_app(api_url: String) -> Result<(), String> {
         None => {
             let url = asset
                 .checksum_url
-                .ok_or("Release sans empreinte SHA-256 : mise à jour refusée par sécurité")?;
+                .ok_or_else(|| msg!("err_no_checksum"))?;
             let text = ureq::get(&url)
                 .call()
-                .map_err(|e| format!("Impossible de récupérer l'empreinte SHA-256 : {}", e))?
+                .map_err(|e| msg!("err_checksum_download", error = e))?
                 .into_string()
-                .map_err(|e| e.to_string())?;
+                .map_err(raw)?;
             parse_checksum_file(&text, &asset.name)
-                .ok_or("Fichier d'empreinte SHA-256 illisible : mise à jour refusée")?
+                .ok_or_else(|| msg!("err_checksum_unreadable"))?
         }
     };
 
     // Telecharger le nouveau binaire dans un fichier temporaire (meme dossier pour le rename)
     let temp_name = format!(".clickpart-update-{}", std::process::id());
     let temp_path = exe_dir.join(temp_name);
-    let download = (|| -> Result<String, String> {
+    let download = (|| -> Result<String, Msg> {
         let resp = ureq::get(&asset.url)
             .call()
-            .map_err(|e| format!("Echec du telechargement : {}", e))?;
+            .map_err(|e| msg!("err_download", error = e))?;
         let mut reader = resp.into_reader();
-        let mut file = std::fs::File::create(&temp_path).map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&temp_path).map_err(raw)?;
         let mut hasher = Sha256::new();
         let mut buffer = [0u8; 8192];
         loop {
@@ -971,12 +995,12 @@ fn update_app(api_url: String) -> Result<(), String> {
                 Ok(0) => break,
                 Ok(n) => {
                     hasher.update(&buffer[..n]);
-                    file.write_all(&buffer[..n]).map_err(|e| e.to_string())?
+                    file.write_all(&buffer[..n]).map_err(raw)?
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(raw(e)),
             }
         }
-        file.sync_all().map_err(|e| e.to_string())?;
+        file.sync_all().map_err(raw)?;
         Ok(hex(&hasher.finalize()))
     })();
     let actual = match download {
@@ -988,15 +1012,12 @@ fn update_app(api_url: String) -> Result<(), String> {
     };
     if actual != expected {
         let _ = std::fs::remove_file(&temp_path);
-        return Err(format!(
-            "Empreinte SHA-256 invalide (attendue {}, obtenue {}) : mise à jour annulée",
-            expected, actual
-        ));
+        return Err(msg!("err_checksum_mismatch", expected = expected, actual = actual));
     }
     let _ = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o755));
 
     // Remplacer l'executable en cours (sur Linux, le fichier ouvert reste valide)
-    std::fs::rename(&temp_path, &exe).map_err(|e| format!("Impossible de remplacer l'executable : {}", e))?;
+    std::fs::rename(&temp_path, &exe).map_err(|e| msg!("err_replace_exe", error = e))?;
 
     // Relancer la nouvelle version puis fermer l'instance actuelle
     let exe_for_spawn = exe.clone();
@@ -1029,18 +1050,18 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Choisit l'AppImage dans la reponse de l'API releases (GitHub ou Gitea)
 /// et repere son empreinte SHA-256.
-fn pick_update_asset(release: &serde_json::Value) -> Result<UpdateAsset, String> {
+fn pick_update_asset(release: &serde_json::Value) -> Result<UpdateAsset, Msg> {
     let assets = release["assets"]
         .as_array()
-        .ok_or("Aucun binaire de mise à jour trouve dans la release")?;
+        .ok_or_else(|| msg!("err_release_no_asset"))?;
     let asset = assets
         .iter()
         .find(|a| a["name"].as_str().map_or(false, |n| n.ends_with(".AppImage")))
-        .ok_or("Aucune AppImage trouvee dans la release")?;
+        .ok_or_else(|| msg!("err_release_no_appimage"))?;
     let name = asset["name"].as_str().unwrap_or_default().to_string();
     let url = asset["browser_download_url"]
         .as_str()
-        .ok_or("URL de telechargement manquante")?
+        .ok_or_else(|| msg!("err_release_no_url"))?
         .to_string();
     let digest = asset["digest"]
         .as_str()
@@ -1078,7 +1099,7 @@ fn now_string() -> String {
     let output = Command::new("date").arg("+%Y-%m-%d %H:%M:%S").output();
     match output {
         Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        Err(_) => "date inconnue".into(),
+        Err(_) => "—".into(),
     }
 }
 
@@ -1099,70 +1120,67 @@ fn append_history(entry: HistoryEntry) {
 // Installeurs
 // ---------------------------------------------------------------------------
 
-fn install_pacman(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_pacman(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("pkexec") {
-        return Err(
-            "pkexec est introuvable. Installez polkit ou lancez : sudo pacman -U <fichier>"
-                .into(),
-        );
+        return Err(msg!("err_no_pkexec", command = "sudo pacman -U"));
     }
-    phase(app, "Authentification administrateur (polkit)…");
+    phase(app, msg!("phase_auth"));
     let args = vec![
         "pacman".to_string(),
         "-U".to_string(),
         "--noconfirm".to_string(),
         path.to_string(),
     ];
-    run_as_admin(app, &args, "Paquet installé avec succès.")
+    run_as_admin(app, &args, msg!("done_package"))
 }
 
-fn install_snap(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_snap(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("snap") {
-        return Err("snap est introuvable : installez et activez snapd.".into());
+        return Err(msg!("err_no_snap"));
     }
     if !has_cmd("pkexec") {
-        return Err("pkexec est introuvable. Installez polkit ou lancez : sudo snap install --dangerous <fichier>".into());
+        return Err(msg!("err_no_pkexec", command = "sudo snap install --dangerous"));
     }
-    phase(app, "Authentification administrateur (polkit)…");
+    phase(app, msg!("phase_auth"));
     // A local file carries no store signature: snap refuses it without --dangerous
     let args = ["snap", "install", "--dangerous", path].map(String::from);
-    run_as_admin(app, &args, "Snap installé avec succès.")
+    run_as_admin(app, &args, msg!("done_snap"))
 }
 
 /// Runs `args` through pkexec, which exits with 126 or 127 when the user is not authorized.
-fn run_as_admin(app: &AppHandle, args: &[String], success: &str) -> Result<InstallResult, String> {
+fn run_as_admin(app: &AppHandle, args: &[String], success: Msg) -> Result<InstallResult, Msg> {
     let (code, tail) = run_stream(app, "pkexec", args, None)?;
     match code {
-        126 | 127 => Err("Installation annulée ou authentification refusée.".into()),
+        126 | 127 => Err(msg!("err_not_authorized")),
         _ => Ok(InstallResult {
             success: code == 0,
-            message: if code == 0 { success.into() } else { format!("{} a échoué (code {}).", args[0], code) },
-            details: tail,
+            message: if code == 0 { success } else { msg!("err_exit_code", program = args[0], code = code) },
+            details: vec![raw(tail)],
         }),
     }
 }
 
-fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     let src = Path::new(path);
     let name = src
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
-        .ok_or("Nom de fichier invalide")?;
+        .ok_or_else(|| msg!("err_file_name"))?;
     let name = sanitize(&name);
 
     let bin_dir = home().join(".local/bin");
-    fs::create_dir_all(&bin_dir).map_err(|e| format!("Impossible de créer ~/.local/bin : {}", e))?;
+    fs::create_dir_all(&bin_dir).map_err(|e| msg!("err_create_bin", error = e))?;
     let dest = bin_dir.join(&name);
 
-    phase(app, "Copie de l'AppImage dans ~/.local/bin…");
-    copy_unless_same(src, &dest).map_err(|e| format!("Copie impossible : {}", e))?;
+    phase(app, msg!("phase_copy_appimage"));
+    copy_unless_same(src, &dest).map_err(|e| msg!("err_copy", error = e))?;
     let mut perms = fs::metadata(&dest)
-        .map_err(|e| e.to_string())?
+        .map_err(raw)?
         .permissions();
     perms.set_mode(0o755);
-    fs::set_permissions(&dest, perms).map_err(|e| e.to_string())?;
+    fs::set_permissions(&dest, perms).map_err(raw)?;
 
-    phase(app, "Création de l'entrée de menu…");
+    phase(app, msg!("phase_menu_entry"));
     let stem = dest
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -1199,9 +1217,9 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
 
     let desktop = appimage_desktop_entry(embedded.as_deref(), &stem, &dest.to_string_lossy(), &icon_value);
     let apps = applications_dir();
-    fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&apps).map_err(raw)?;
     let desktop_path = apps.join(format!("{}.desktop", stem));
-    fs::write(&desktop_path, desktop).map_err(|e| e.to_string())?;
+    fs::write(&desktop_path, desktop).map_err(raw)?;
     let _ = Command::new("update-desktop-database")
         .arg(&apps)
         .stdout(Stdio::null())
@@ -1210,17 +1228,8 @@ fn install_appimage(app: &AppHandle, path: &str) -> Result<InstallResult, String
 
     Ok(InstallResult {
         success: true,
-        message: format!(
-            "AppImage installée dans {}. Entrée de menu : {}",
-            dest.display(),
-            desktop_path.display()
-        ),
-        details: format!(
-            "Binaire : {}\nEntrée : {}\nLancez-la depuis le menu ou avec : {}",
-            dest.display(),
-            desktop_path.display(),
-            shell_quote(&dest.to_string_lossy())
-        ),
+        message: msg!("done_appimage", path = dest.display(), entry = desktop_path.display()),
+        details: vec![msg!("done_appimage_details", command = shell_quote(&dest.to_string_lossy()))],
     })
 }
 
@@ -1364,7 +1373,7 @@ fn appimage_desktop_entry(embedded: Option<&str>, stem: &str, exec: &str, icon: 
         _ => "%f",
     };
     let mut entry = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment=Installé par Clickpart\nExec=\"{}\" {}\nIcon={}\nTerminal=false\nCategories={}\n",
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Installed by Clickpart\nComment[fr]=Installé par Clickpart\nExec=\"{}\" {}\nIcon={}\nTerminal=false\nCategories={}\n",
         name, exec, code, icon, categories
     );
     if let Some(mime) = field("MimeType=") {
@@ -1373,12 +1382,12 @@ fn appimage_desktop_entry(embedded: Option<&str>, stem: &str, exec: &str, icon: 
     entry
 }
 
-fn install_flatpak(app: &AppHandle, path: &str, scope: &str) -> Result<InstallResult, String> {
+fn install_flatpak(app: &AppHandle, path: &str, scope: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("flatpak") {
-        return Err("flatpak n'est pas installé sur ce système.".into());
+        return Err(msg!("err_not_found", program = "flatpak"));
     }
     let scope_flag = if scope == "system" { "--system" } else { "--user" };
-    phase(app, "Installation Flatpak…");
+    phase(app, msg!("phase_flatpak"));
     let args = vec![
         "install".to_string(),
         scope_flag.to_string(),
@@ -1390,25 +1399,25 @@ fn install_flatpak(app: &AppHandle, path: &str, scope: &str) -> Result<InstallRe
     if code == 0 {
         Ok(InstallResult {
             success: true,
-            message: "Application Flatpak installée.".into(),
-            details: tail,
+            message: msg!("done_flatpak"),
+            details: vec![raw(tail)],
         })
     } else {
         Ok(InstallResult {
             success: false,
-            message: format!("flatpak a échoué (code {}).", code),
-            details: tail,
+            message: msg!("err_exit_code", program = "flatpak", code = code),
+            details: vec![raw(tail)],
         })
     }
 }
 
-fn extract_archive(app: &AppHandle, path: &str, dest: &Path) -> Result<(), String> {
+fn extract_archive(app: &AppHandle, path: &str, dest: &Path) -> Result<(), Msg> {
     let lower = path.to_lowercase();
     let dest_s = dest.to_string_lossy().to_string();
 
     let result = if lower.ends_with(".zip") {
         if !has_cmd("unzip") {
-            return Err("unzip est introuvable.".into());
+            return Err(msg!("err_not_found", program = "unzip"));
         }
         run_stream(
             app,
@@ -1418,7 +1427,7 @@ fn extract_archive(app: &AppHandle, path: &str, dest: &Path) -> Result<(), Strin
         )
     } else if lower.ends_with(".7z") {
         if !has_cmd("7z") {
-            return Err("7z est introuvable (paquet p7zip).".into());
+            return Err(msg!("err_not_found_package", program = "7z", package = "p7zip"));
         }
         run_stream(
             app,
@@ -1443,7 +1452,7 @@ fn extract_archive(app: &AppHandle, path: &str, dest: &Path) -> Result<(), Strin
     if result.0 == 0 {
         Ok(())
     } else {
-        Err(format!("Extraction échouée (code {}).\n{}", result.0, result.1))
+        Err(msg!("err_extract", code = result.0, output = result.1))
     }
 }
 
@@ -1529,17 +1538,17 @@ fn find_icon(root: &Path) -> Option<PathBuf> {
     None
 }
 
-fn write_desktop_entry(name: &str, exec: &Path, icon: &str) -> Result<PathBuf, String> {
+fn write_desktop_entry(name: &str, exec: &Path, icon: &str) -> Result<PathBuf, Msg> {
     let apps = applications_dir();
-    fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&apps).map_err(raw)?;
     let target = apps.join(format!("{}.desktop", sanitize(name)));
     let content = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment=Installé par Clickpart\nExec=\"{}\"\nIcon={}\nTerminal=false\nCategories=Utility;\n",
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Installed by Clickpart\nComment[fr]=Installé par Clickpart\nExec=\"{}\"\nIcon={}\nTerminal=false\nCategories=Utility;\n",
         name,
         exec.to_string_lossy(),
         icon
     );
-    fs::write(&target, content).map_err(|e| e.to_string())?;
+    fs::write(&target, content).map_err(raw)?;
     let _ = Command::new("update-desktop-database")
         .arg(&apps)
         .stdout(Stdio::null())
@@ -1548,7 +1557,7 @@ fn write_desktop_entry(name: &str, exec: &Path, icon: &str) -> Result<PathBuf, S
     Ok(target)
 }
 
-fn install_archive(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_archive(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     let src = Path::new(path);
     let stem = src
         .file_name()
@@ -1564,14 +1573,14 @@ fn install_archive(app: &AppHandle, path: &str) -> Result<InstallResult, String>
     let stem = sanitize(&stem);
 
     let dest = home().join(".local/opt").join(&stem);
-    fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dest).map_err(raw)?;
 
-    phase(app, "Extraction de l'archive…");
+    phase(app, msg!("phase_extract"));
     extract_archive(app, path, &dest)?;
 
-    let mut desktop_msg = String::new();
+    let mut menu_entry = None;
     if let Some(desktop) = find_desktop_file(&dest) {
-        phase(app, "Création de l'entrée de menu…");
+        phase(app, msg!("phase_menu_entry"));
         let apps = applications_dir();
         let _ = fs::create_dir_all(&apps);
         let target = apps.join(
@@ -1605,12 +1614,12 @@ fn install_archive(app: &AppHandle, path: &str) -> Result<InstallResult, String>
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
-            desktop_msg = format!("\nEntrée de menu : {}", target.display());
+            menu_entry = Some(target);
         }
     }
 
-    if desktop_msg.is_empty() {
-        phase(app, "Création de l'entrée de menu…");
+    if menu_entry.is_none() {
+        phase(app, msg!("phase_menu_entry"));
         if let Some(bin) = find_main_executable(&dest) {
             let name = bin
                 .file_name()
@@ -1620,29 +1629,24 @@ fn install_archive(app: &AppHandle, path: &str) -> Result<InstallResult, String>
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| "application-x-executable".into());
             if let Ok(target) = write_desktop_entry(&name, &bin, &icon) {
-                desktop_msg = format!("\nEntrée de menu : {}", target.display());
+                menu_entry = Some(target);
             }
         }
     }
 
     Ok(InstallResult {
         success: true,
-        message: format!("Archive extraite dans {}.{}", dest.display(), desktop_msg),
-        details: format!(
-            "Dossier : {}\n{}",
-            dest.display(),
-            if desktop_msg.is_empty() {
-                "Aucun exécutable trouvé : lancez le programme manuellement.".to_string()
-            } else {
-                desktop_msg.clone()
-            }
-        ),
+        message: msg!("done_archive", path = dest.display()),
+        details: vec![match menu_entry {
+            Some(entry) => msg!("menu_entry", path = entry.display()),
+            None => msg!("no_executable"),
+        }],
     })
 }
 
-fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("makepkg") {
-        return Err("makepkg est introuvable (paquet base-devel).".into());
+        return Err(msg!("err_not_found_package", program = "makepkg", package = "base-devel"));
     }
     let p = Path::new(path);
     let dir = if p.is_dir() {
@@ -1651,17 +1655,17 @@ fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, String
         p.parent().unwrap_or(Path::new(".")).to_path_buf()
     };
     if !dir.join("PKGBUILD").is_file() {
-        return Err("Aucun PKGBUILD trouvé dans ce dossier.".into());
+        return Err(msg!("desc_dir"));
     }
 
-    phase(app, "Compilation avec makepkg…");
+    phase(app, msg!("phase_makepkg"));
     let args = vec!["-s".to_string(), "--noconfirm".to_string(), "--needed".to_string()];
     let (code, tail) = run_stream(app, "makepkg", &args, Some(&dir))?;
     if code != 0 {
         return Ok(InstallResult {
             success: false,
-            message: format!("makepkg a échoué (code {}).", code),
-            details: tail,
+            message: msg!("err_exit_code", program = "makepkg", code = code),
+            details: vec![raw(tail)],
         });
     }
 
@@ -1683,8 +1687,8 @@ fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, String
         None => {
             return Ok(InstallResult {
                 success: false,
-                message: "Aucun paquet produit par makepkg.".into(),
-                details: tail,
+                message: msg!("err_no_package_built"),
+                details: vec![raw(tail)],
             })
         }
     };
@@ -1692,15 +1696,12 @@ fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, String
     if !has_cmd("pkexec") {
         return Ok(InstallResult {
             success: true,
-            message: format!("Paquet compilé : {}", pkg.display()),
-            details: format!(
-                "Compilation OK, mais pkexec est absent. Installez manuellement :\nsudo pacman -U {}",
-                shell_quote(&pkg.to_string_lossy())
-            ),
+            message: msg!("done_built", path = pkg.display()),
+            details: vec![msg!("done_built_details", path = shell_quote(&pkg.to_string_lossy()))],
         });
     }
 
-    phase(app, "Installation du paquet compilé…");
+    phase(app, msg!("phase_install_built"));
     let args = vec![
         "pacman".to_string(),
         "-U".to_string(),
@@ -1711,32 +1712,32 @@ fn install_pkgbuild(app: &AppHandle, path: &str) -> Result<InstallResult, String
     Ok(InstallResult {
         success: code == 0,
         message: if code == 0 {
-            "Paquet compilé et installé.".into()
+            msg!("done_built_installed")
         } else {
-            format!("Installation échouée (code {}).", code)
+            msg!("err_exit_code", program = "pacman", code = code)
         },
-        details: format!("{}\n{}", tail, tail2),
+        details: vec![raw(tail), raw(tail2)],
     })
 }
 
-fn launch_jar(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn launch_jar(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("java") {
-        return Err("java est introuvable.".into());
+        return Err(msg!("err_not_found", program = "java"));
     }
-    phase(app, "Lancement de l'application Java…");
+    phase(app, msg!("phase_java"));
     spawn_detached("java", &["-jar".to_string(), path.to_string()])?;
     Ok(InstallResult {
         success: true,
-        message: "Application Java lancée.".into(),
-        details: format!("java -jar {}", shell_quote(path)),
+        message: msg!("done_java"),
+        details: vec![raw(format!("java -jar {}", shell_quote(path)))],
     })
 }
 
-fn install_vsix(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_vsix(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("code") {
-        return Err("Visual Studio Code (code) est introuvable.".into());
+        return Err(msg!("err_not_found", program = "Visual Studio Code (code)"));
     }
-    phase(app, "Installation de l'extension VS Code…");
+    phase(app, msg!("phase_vsix"));
     let args = vec![
         "--install-extension".to_string(),
         path.to_string(),
@@ -1746,48 +1747,48 @@ fn install_vsix(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
     Ok(InstallResult {
         success: code == 0,
         message: if code == 0 {
-            "Extension installée.".into()
+            msg!("done_vsix")
         } else {
-            format!("code a échoué (code {}).", code)
+            msg!("err_exit_code", program = "code", code = code)
         },
-        details: tail,
+        details: vec![raw(tail)],
     })
 }
 
-fn install_gnome_extension(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn install_gnome_extension(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("gnome-extensions") {
-        return Err("gnome-extensions est introuvable : GNOME Shell est requis.".into());
+        return Err(msg!("err_no_gnome_extensions"));
     }
-    phase(app, "Installation de l'extension GNOME Shell…");
+    phase(app, msg!("phase_gnome_extension"));
     let args = vec!["install".to_string(), "--force".to_string(), path.to_string()];
     let (code, tail) = run_stream(app, "gnome-extensions", &args, None)?;
     Ok(InstallResult {
         success: code == 0,
         // A running shell only discovers new extensions at the next login
         message: if code == 0 {
-            "Extension installée. Reconnectez-vous à votre session, puis activez-la dans l'application Extensions.".into()
+            msg!("done_gnome_extension")
         } else {
-            format!("gnome-extensions a échoué (code {}).", code)
+            msg!("err_exit_code", program = "gnome-extensions", code = code)
         },
-        details: tail,
+        details: vec![raw(tail)],
     })
 }
 
-fn launch_wine(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+fn launch_wine(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
     if !has_cmd("wine") {
-        return Err("wine est introuvable.".into());
+        return Err(msg!("err_not_found", program = "wine"));
     }
-    phase(app, "Lancement avec Wine…");
+    phase(app, msg!("phase_wine"));
     spawn_detached("wine", &[path.to_string()])?;
     Ok(InstallResult {
         success: true,
-        message: "Installeur Windows lancé avec Wine.".into(),
-        details: format!("wine {}", shell_quote(path)),
+        message: msg!("done_wine"),
+        details: vec![raw(format!("wine {}", shell_quote(path)))],
     })
 }
 
 #[tauri::command]
-async fn install(app: AppHandle, path: String, format: String, scope: String) -> Result<InstallResult, String> {
+async fn install(app: AppHandle, path: String, format: String, scope: String) -> Result<InstallResult, Msg> {
     let app_for_task = app.clone();
     let path_for_task = path.clone();
     let format_for_task = format.clone();
@@ -1804,18 +1805,15 @@ async fn install(app: AppHandle, path: String, format: String, scope: String) ->
             "vsix" => install_vsix(&app, &path_for_task),
             "gnome-extension" => install_gnome_extension(&app, &path_for_task),
             "windows" => launch_wine(&app, &path_for_task),
-            "run" => Err(
-                "Les scripts .run sont interactifs : lancez-le dans un terminal avec « sh fichier.run »."
-                    .to_string(),
-            ),
+            "run" => Err(msg!("err_run_script")),
             "snap" => install_snap(&app, &path_for_task),
-            "deb" => Err("Les paquets .deb ne sont pas installables sur Arch Linux.".to_string()),
-            "rpm" => Err("Les paquets .rpm ne sont pas installables sur Arch Linux.".to_string()),
-            _ => Err("Format non pris en charge.".to_string()),
+            "deb" => Err(msg!("desc_deb")),
+            "rpm" => Err(msg!("desc_rpm")),
+            _ => Err(msg!("err_unsupported")),
         }
     })
     .await
-    .map_err(|e| format!("Tâche interrompue : {}", e))?;
+    .map_err(|e| msg!("err_task", error = e))?;
 
     let (status, message) = match &outcome {
         Ok(r) if r.success => ("success", r.message.clone()),
@@ -1827,7 +1825,8 @@ async fn install(app: AppHandle, path: String, format: String, scope: String) ->
         file: path.clone(),
         format,
         status: status.into(),
-        message,
+        message: String::new(),
+        msg: Some(message),
     });
 
     outcome
@@ -1862,6 +1861,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("clickpart-test-{}-{}", std::process::id(), name))
@@ -2100,6 +2100,71 @@ mod tests {
         let bare = appimage_desktop_entry(None, "Tool", "/bin/tool", "application-x-executable");
         assert!(bare.contains("Name=Tool\n") && bare.contains("Categories=Utility;\n"));
         assert!(!bare.contains("MimeType="));
+    }
+
+    /// `key: "text",` lines of one language of `TR` in app.js.
+    fn translations(lang: &str) -> BTreeMap<&'static str, &'static str> {
+        let js = include_str!("../../src/app.js");
+        let start = js.find(&format!("\n    {lang}: {{\n")).expect("language in TR");
+        js[start + 1..]
+            .lines()
+            .skip(1)
+            .take_while(|l| *l != "    },")
+            .filter_map(|l| l.trim().split_once(": "))
+            .collect()
+    }
+
+    fn placeholders(text: &str) -> BTreeSet<&str> {
+        text.split('{').skip(1).filter_map(|p| p.split_once('}')).map(|(name, _)| name).collect()
+    }
+
+    #[test]
+    fn both_languages_have_the_same_texts() {
+        let (fr, en) = (translations("fr"), translations("en"));
+        assert!(fr.len() > 100, "only {} texts read", fr.len());
+        assert_eq!(fr.keys().collect::<Vec<_>>(), en.keys().collect::<Vec<_>>());
+        for (key, text) in &fr {
+            assert_eq!(placeholders(text), placeholders(en[key]), "{key}");
+        }
+    }
+
+    #[test]
+    fn every_backend_message_is_translated() {
+        let fr = translations("fr");
+        let source = include_str!("main.rs").split("#[cfg(test)]").next().unwrap();
+        let calls: Vec<&str> = source.split("msg!(\"").skip(1).filter(|c| !c.starts_with("key\"")).collect();
+        assert!(calls.len() > 100, "only {} calls read", calls.len());
+        for call in calls {
+            let (key, rest) = call.split_once('"').unwrap();
+            // The call ends at its unmatched closing parenthesis
+            let mut depth = 1;
+            let end = rest.find(|c| {
+                depth += match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                depth == 0
+            });
+            let args = &rest[..end.unwrap()];
+            let text = fr.get(key).unwrap_or_else(|| panic!("{key} has no translation"));
+            for name in placeholders(text) {
+                assert!(args.contains(&format!(" {name} = ")), "{key} needs {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn history_of_older_versions_is_still_read() {
+        let old = r#"{"timestamp":"t","file":"/a","format":"jar","status":"success","message":"Fait."}"#;
+        let entry: HistoryEntry = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.message, "Fait.");
+        assert!(entry.msg.is_none());
+        // `message` stays a string for versions up to 0.8.0
+        let new = HistoryEntry { msg: Some(msg!("done_java")), message: String::new(), ..entry };
+        let json = serde_json::to_value(&new).unwrap();
+        assert_eq!(json["message"], "");
+        assert_eq!(json["msg"]["key"], "done_java");
     }
 
     #[test]
