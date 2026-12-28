@@ -35,14 +35,14 @@ Clickpart is a lightweight, fast, and native GUI installer for Linux, built with
 
 ## Installation
 
-### Arch Linux (AUR)
+### Arch Linux
+
+Clickpart is not on the AUR yet. The `PKGBUILD` of this repository installs the latest release as a pacman package:
 
 ```bash
-# Stable version
-yay -S clickpart
-
-# Git version
-yay -S clickpart-git
+git clone https://github.com/Estemobs/Clickpart
+cd Clickpart/packaging/arch
+makepkg -si
 ```
 
 ### From AppImage

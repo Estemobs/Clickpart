@@ -50,14 +50,14 @@ chmod +x Clickpart-*.AppImage
 ./Clickpart-*.AppImage
 ```
 
-### Arch Linux / EndeavourOS / Manjaro (AUR)
+### Arch Linux / EndeavourOS / Manjaro
+
+Clickpart n'est pas encore sur l'AUR. Le `PKGBUILD` de ce dépôt installe la dernière version publiée sous forme de paquet pacman :
 
 ```bash
-# Version stable
-yay -S clickpart
-
-# Version git
-yay -S clickpart-git
+git clone https://github.com/Estemobs/Clickpart
+cd Clickpart/packaging/arch
+makepkg -si
 ```
 
 ### Depuis les Sources
