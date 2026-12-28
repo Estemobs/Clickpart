@@ -520,14 +520,19 @@ fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> 
             if is_fedora { None } else { Some("Format RPM incompatible avec Fedora/Red Hat-based".into()) },
         )
     } else if lower.ends_with(".snap") {
+        let usable = is_debian || has_cmd("snap");
         (
             "snap",
-            "Bundle Snap",
-            "Format Snap : non installable directement sur Arch Linux.",
+            "Paquet Snap",
+            if usable {
+                "Installe le paquet local avec snap install --dangerous : sa signature n'est pas vérifiée."
+            } else {
+                "Format Snap : snapd est requis et n'est pas installé."
+            },
             true,
-            false,
-            false,
-            Some("Format Snap non compatible avec Arch Linux".into()),
+            usable,
+            usable,
+            if usable { None } else { Some("snapd n'est pas installé".into()) },
         )
     } else {
         (
@@ -659,6 +664,7 @@ fn system_info() -> SystemInfo {
         ("apt", is_debian),
         ("dnf", is_fedora),
         ("rpm", is_fedora || is_debian),
+        ("snap", is_debian),
         ("zypper", false),
     ]
     .iter()
@@ -1083,21 +1089,32 @@ fn install_pacman(app: &AppHandle, path: &str) -> Result<InstallResult, String> 
         "--noconfirm".to_string(),
         path.to_string(),
     ];
-    let (code, tail) = run_stream(app, "pkexec", &args, None)?;
-    if code == 0 {
-        Ok(InstallResult {
-            success: true,
-            message: "Paquet installé avec succès.".into(),
+    run_as_admin(app, &args, "Paquet installé avec succès.")
+}
+
+fn install_snap(app: &AppHandle, path: &str) -> Result<InstallResult, String> {
+    if !has_cmd("snap") {
+        return Err("snap est introuvable : installez et activez snapd.".into());
+    }
+    if !has_cmd("pkexec") {
+        return Err("pkexec est introuvable. Installez polkit ou lancez : sudo snap install --dangerous <fichier>".into());
+    }
+    phase(app, "Authentification administrateur (polkit)…");
+    // A local file carries no store signature: snap refuses it without --dangerous
+    let args = ["snap", "install", "--dangerous", path].map(String::from);
+    run_as_admin(app, &args, "Snap installé avec succès.")
+}
+
+/// Runs `args` through pkexec, which exits with 126 or 127 when the user is not authorized.
+fn run_as_admin(app: &AppHandle, args: &[String], success: &str) -> Result<InstallResult, String> {
+    let (code, tail) = run_stream(app, "pkexec", args, None)?;
+    match code {
+        126 | 127 => Err("Installation annulée ou authentification refusée.".into()),
+        _ => Ok(InstallResult {
+            success: code == 0,
+            message: if code == 0 { success.into() } else { format!("{} a échoué (code {}).", args[0], code) },
             details: tail,
-        })
-    } else if code == 126 || code == 127 {
-        Err("Installation annulée ou authentification refusée.".into())
-    } else {
-        Ok(InstallResult {
-            success: false,
-            message: format!("pacman a échoué (code {}).", code),
-            details: tail,
-        })
+        }),
     }
 }
 
@@ -1722,9 +1739,9 @@ async fn install(app: AppHandle, path: String, format: String, scope: String) ->
                 "Les scripts .run sont interactifs : lancez-le dans un terminal avec « sh fichier.run »."
                     .to_string(),
             ),
+            "snap" => install_snap(&app, &path_for_task),
             "deb" => Err("Les paquets .deb ne sont pas installables sur Arch Linux.".to_string()),
             "rpm" => Err("Les paquets .rpm ne sont pas installables sur Arch Linux.".to_string()),
-            "snap" => Err("Les paquets .snap ne sont pas installables sur Arch Linux.".to_string()),
             _ => Err("Format non pris en charge.".to_string()),
         }
     })
@@ -1811,6 +1828,19 @@ mod tests {
         assert!(!info.supported);
         assert!(!info.distro_compatible);
         assert!(info.distro_notes.is_some());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn detect_snap_is_installable_on_debian() {
+        let path = temp_path("sample.snap");
+        fs::write(&path, b"test").unwrap();
+
+        let info = detect_inner(path.to_str().unwrap(), false, true, false).unwrap();
+
+        assert_eq!(info.format, "snap");
+        assert!(info.supported && info.distro_compatible && info.needs_root);
+        assert!(info.distro_notes.is_none());
         let _ = fs::remove_file(&path);
     }
 

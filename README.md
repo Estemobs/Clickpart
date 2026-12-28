@@ -29,6 +29,7 @@ Clickpart is a lightweight, fast, and native GUI installer for Linux, built with
 | `PKGBUILD` | `makepkg -si` | Yes | v0.3 |
 | `.jar` | `java -jar` | No | v0.5 |
 | `.vsix` | `code --install-extension` | No | v0.4 |
+| `.snap` | `snap install --dangerous` (needs snapd; signature not checked) | Yes | Unreleased |
 | `.shell-extension.zip` | `gnome-extensions install` | No | Unreleased |
 | `.exe` / `.msi` | Launch via Wine | No | v0.5 |
 

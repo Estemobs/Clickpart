@@ -31,6 +31,7 @@ Construite avec **Tauri 2 / Rust**, l'application est native, rapide et sans dé
 | `.deb` | `pkexec pacman -U` (déclaré incompatible Arch) | Oui | v0.3 |
 | `.rpm` | `pkexec pacman -U` (déclaré incompatible Arch) | Oui | v0.3 |
 | `.vsix` | `code --install-extension` | Non | v0.4 |
+| `.snap` | `snap install --dangerous` (snapd requis ; signature non vérifiée) | Oui (polkit) | À venir |
 | `.shell-extension.zip` | `gnome-extensions install` | Non | À venir |
 | `.jar` | `java -jar` | Non | v0.5 |
 | `.exe` / `.msi` | Via Wine | Non | v0.5 |

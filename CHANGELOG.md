@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Local `.snap` packages are installed with `snap install --dangerous` on Debian, Ubuntu and wherever snapd is installed
 - GNOME Shell extensions (`.shell-extension.zip`) are installed with `gnome-extensions install` instead of being extracted as a plain archive
 - Real install progress bar: the percentage printed by pacman, flatpak, curl or tar is read from their output; the bar stays indeterminate until a percentage shows up
 - AppImage menu entries keep the application's own name, categories and MIME types (so "Open with" works), and its icon is found even when `.DirIcon` is a symlink
