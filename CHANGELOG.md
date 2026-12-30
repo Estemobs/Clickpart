@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Changed
+- Messages from the installer itself (file formats, steps, results, errors) and the installation history follow the session's language, French or English
+
 ### Fixed
 - The Arch `PKGBUILD` packages the current application (`clickpart-bin`, from the published AppImage) instead of the abandoned Python version, and the README no longer mentions AUR packages that do not exist
 
