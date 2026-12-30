@@ -13,7 +13,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 // ---------------------------------------------------------------------------
-// Modeles partages avec le frontend
+// Models shared with the frontend
 // ---------------------------------------------------------------------------
 
 /// A message for the user: the frontend looks `key` up in its translations
@@ -203,7 +203,7 @@ fn shell_quote(s: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Execution de processus avec streaming
+// Process execution with streaming
 // ---------------------------------------------------------------------------
 
 /// Extracts the last percentage (0-100) printed on a line, as pacman, flatpak,
@@ -361,7 +361,7 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), Msg> {
 }
 
 // ---------------------------------------------------------------------------
-// Detection de format avec compatibilité par distribution
+// Format detection, with compatibility per distribution
 // ---------------------------------------------------------------------------
 
 fn detect_inner(path: &str, is_arch: bool, is_debian: bool, is_fedora: bool) -> Result<FileInfo, Msg> {
@@ -732,7 +732,7 @@ fn system_info() -> SystemInfo {
 }
 
 // ---------------------------------------------------------------------------
-// Applications installées par Clickpart (~/.local) et désinstallation
+// Applications installed by Clickpart (~/.local) and uninstall
 // ---------------------------------------------------------------------------
 
 fn desktop_field(content: &str, key: &str) -> Option<String> {
@@ -757,7 +757,7 @@ fn exec_program(exec: &str) -> Option<String> {
     }
 }
 
-// Cible supprimable : uniquement ~/.local/bin (fichier) ou ~/.local/opt/<app>.
+// Removable target: only ~/.local/bin (file) or ~/.local/opt/<app>.
 fn confined_target(exec: &Path, opt: &Path, bin: &Path) -> Option<PathBuf> {
     if exec.starts_with(bin) && exec.is_file() {
         return Some(exec.to_path_buf());
@@ -939,19 +939,19 @@ fn open_url(url: String) -> Result<(), Msg> {
         .map_err(|e| msg!("err_open_url", error = e))
 }
 
-/// Telecharge le binaire de la derniere release, remplace l'executable
-/// en cours et relance l'application proprement.
+/// Download the binary of the latest release, replace the running
+/// executable and restart the application cleanly.
 #[tauri::command]
 fn update_app(api_url: String) -> Result<(), Msg> {
-    // En AppImage, current_exe() pointe vers le montage squashfs (lecture seule) :
-    // on remplace le fichier .AppImage lui-même via $APPIMAGE.
+    // In an AppImage, current_exe() points to the squashfs mount (read-only):
+    // replace the .AppImage file itself through $APPIMAGE.
     let exe = match std::env::var_os("APPIMAGE").map(PathBuf::from) {
         Some(p) if p.is_file() => p,
         _ => std::env::current_exe().map_err(raw)?,
     };
     let exe_dir = exe.parent().ok_or_else(|| msg!("err_exe_dir"))?;
 
-    // Recuperer les infos de la release (pour trouver l'asset a telecharger)
+    // Fetch the release details (to find the asset to download)
     let release: serde_json::Value = {
         let resp = ureq::get(&api_url)
             .call()
@@ -961,8 +961,8 @@ fn update_app(api_url: String) -> Result<(), Msg> {
 
     let asset = pick_update_asset(&release)?;
 
-    // Empreinte SHA-256 attendue : champ `digest` de l'API GitHub, sinon fichier
-    // `<asset>.sha256` publie a cote (Gitea). Sans empreinte, on refuse la mise a jour.
+    // Expected SHA-256 checksum: `digest` field of the GitHub API, otherwise the
+    // `<asset>.sha256` file published next to it (Gitea). No checksum: the update is refused.
     let expected = match asset.digest {
         Some(d) => d,
         None => {
@@ -979,7 +979,7 @@ fn update_app(api_url: String) -> Result<(), Msg> {
         }
     };
 
-    // Telecharger le nouveau binaire dans un fichier temporaire (meme dossier pour le rename)
+    // Download the new binary to a temporary file (same folder, for the rename)
     let temp_name = format!(".clickpart-update-{}", std::process::id());
     let temp_path = exe_dir.join(temp_name);
     let download = (|| -> Result<String, Msg> {
@@ -1016,10 +1016,10 @@ fn update_app(api_url: String) -> Result<(), Msg> {
     }
     let _ = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o755));
 
-    // Remplacer l'executable en cours (sur Linux, le fichier ouvert reste valide)
+    // Replace the running executable (on Linux, the open file stays valid)
     std::fs::rename(&temp_path, &exe).map_err(|e| msg!("err_replace_exe", error = e))?;
 
-    // Relancer la nouvelle version puis fermer l'instance actuelle
+    // Start the new version, then close the current instance
     let exe_for_spawn = exe.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(700));
@@ -1036,7 +1036,7 @@ struct UpdateAsset {
     url: String,
     /// Empreinte SHA-256 (hex minuscule) fournie directement par l'API.
     digest: Option<String>,
-    /// URL d'un fichier `<asset>.sha256` publie dans la meme release.
+    /// URL of an `<asset>.sha256` file published in the same release.
     checksum_url: Option<String>,
 }
 
@@ -1048,8 +1048,8 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// Choisit l'AppImage dans la reponse de l'API releases (GitHub ou Gitea)
-/// et repere son empreinte SHA-256.
+/// Pick the AppImage in the releases API response (GitHub or Gitea)
+/// and find its SHA-256 checksum.
 fn pick_update_asset(release: &serde_json::Value) -> Result<UpdateAsset, Msg> {
     let assets = release["assets"]
         .as_array()
@@ -1076,7 +1076,7 @@ fn pick_update_asset(release: &serde_json::Value) -> Result<UpdateAsset, Msg> {
     Ok(UpdateAsset { name, url, digest, checksum_url })
 }
 
-/// Lit un fichier au format `sha256sum` (`<hash>  <nom>`) ou un hash seul.
+/// Read a file in the `sha256sum` format (`<hash>  <name>`) or a bare hash.
 fn parse_checksum_file(text: &str, asset_name: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     for line in &lines {
@@ -1477,7 +1477,7 @@ fn find_desktop_file(root: &Path) -> Option<PathBuf> {
     None
 }
 
-// Heuristique pour les archives sans .desktop : binaire principal à la racine.
+// Heuristic for archives without a .desktop file: main binary at the root.
 fn find_main_executable(root: &Path) -> Option<PathBuf> {
     let hint = root
         .file_name()
@@ -1505,7 +1505,7 @@ fn find_main_executable(root: &Path) -> Option<PathBuf> {
         }
         candidates.push((lower, path));
     }
-    // Le nom le plus proche de celui de l'archive, sinon le plus long.
+    // The name closest to the archive's, otherwise the longest.
     candidates.sort_by_key(|(lower, _)| (hint.contains(lower), lower.len()));
     candidates.pop().map(|(_, path)| path)
 }
@@ -1855,7 +1855,7 @@ fn main() {
             update_app
         ])
         .run(tauri::generate_context!())
-        .expect("Erreur au lancement de Clickpart");
+        .expect("Error while starting Clickpart");
 }
 
 #[cfg(test)]
@@ -2281,7 +2281,7 @@ mod tests {
         let multi = format!("{}  other.AppImage\n{}  a.AppImage\n", "0".repeat(64), H);
         assert_eq!(parse_checksum_file(&multi, "a.AppImage").as_deref(), Some(H));
         assert!(parse_checksum_file(&format!("{}  other.AppImage", H), "a.AppImage").is_none());
-        assert!(parse_checksum_file("pas-un-hash", "a.AppImage").is_none());
+        assert!(parse_checksum_file("not-a-hash", "a.AppImage").is_none());
         assert!(parse_checksum_file("", "a.AppImage").is_none());
     }
 }

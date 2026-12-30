@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,29 +12,29 @@
     <div class="logo">📦</div>
     <div>
       <h1 id="titleAppName">Clickpart</h1>
-      <p id="titleSubtitle" data-i18n="app_subtitle">Installateur graphique universel pour Linux</p>
+      <p id="titleSubtitle" data-i18n="app_subtitle">Universal graphical installer for Linux</p>
     </div>
     <div class="sys" id="sysInfo">
-      <b data-i18n="loading">Chargement…</b>
+      <b data-i18n="loading">Loading…</b>
     </div>
   </header>
 
   <nav>
-    <button data-view="install" class="active" data-i18n="nav_install">Installer</button>
-    <button data-view="apps" data-i18n="nav_apps">Applications</button>
-    <button data-view="history" data-i18n="nav_history">Historique</button>
-    <button data-view="settings" data-i18n="nav_settings">Réglages</button>
+    <button data-view="install" class="active" data-i18n="nav_install">Install</button>
+    <button data-view="apps" data-i18n="nav_apps">Apps</button>
+    <button data-view="history" data-i18n="nav_history">History</button>
+    <button data-view="settings" data-i18n="nav_settings">Settings</button>
   </nav>
 
   <!-- ================= INSTALL ================= -->
   <section class="view active" id="view-install">
     <div class="drop" id="drop">
       <div class="icon">📥</div>
-      <h2 data-i18n="drop_title">Déposez un fichier ici</h2>
-      <p data-i18n="drop_sub">ou cliquez pour parcourir vos fichiers</p>
+      <h2 data-i18n="drop_title">Drop a file here</h2>
+      <p data-i18n="drop_sub">or click to browse your files</p>
     </div>
     <div class="row">
-      <button class="btn" id="clearBtn" disabled data-i18n="clear">✕ Retirer</button>
+      <button class="btn" id="clearBtn" disabled data-i18n="clear">✕ Clear</button>
     </div>
 
     <div class="card" id="fileCard" style="display:none">
@@ -49,35 +49,35 @@
       <div class="desc" id="fileDesc"></div>
 
       <label class="field" id="scopeField">
-        <span data-i18n="scope_label">Portée de l'installation</span>
+        <span data-i18n="scope_label">Installation scope</span>
         <select id="scope">
-          <option value="user" data-i18n="scope_user">Utilisateur (~/.local) — sans mot de passe</option>
-          <option value="system" data-i18n="scope_system">Système (tous les utilisateurs) — authentification requise</option>
+          <option value="user" data-i18n="scope_user">User (~/.local) — no password</option>
+          <option value="system" data-i18n="scope_system">System (all users) — authentication required</option>
         </select>
       </label>
 
       <div class="row">
-        <button class="btn primary grow" id="installBtn" data-i18n="install_btn">🚀 Installer</button>
+        <button class="btn primary grow" id="installBtn" data-i18n="install_btn">🚀 Install</button>
       </div>
     </div>
 
     <div class="status" id="statusBar" style="display:none">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText" data-i18n="status_ready">Prêt</span>
+      <span id="statusText" data-i18n="status_ready">Ready</span>
       <progress id="installProgress" style="display:none;flex:1;height:6px;margin:0 10px;"></progress>
-      <button class="btn" style="margin-left:auto;padding:5px 10px;font-size:11.5px" id="clearLogBtn" data-i18n="clear_log">Effacer le journal</button>
+      <button class="btn" style="margin-left:auto;padding:5px 10px;font-size:11.5px" id="clearLogBtn" data-i18n="clear_log">Clear log</button>
     </div>
-    <div class="log" id="log" style="display:none"><span class="empty" data-i18n="log_empty">Le journal d'installation apparaîtra ici…</span></div>
+    <div class="log" id="log" style="display:none"><span class="empty" data-i18n="log_empty">The installation log will appear here…</span></div>
   </section>
 
   <!-- ================= INSTALLED APPS ================= -->
   <section class="view" id="view-apps">
     <div class="card" style="margin-top:0">
       <div style="display:flex;align-items:center;gap:10px">
-        <h2 style="margin:0;font-size:15px" data-i18n="apps_title">Applications installées par Clickpart</h2>
-        <button class="btn" style="margin-left:auto;padding:6px 12px;font-size:12px" id="refreshAppsBtn" data-i18n="refresh_apps">Actualiser</button>
+        <h2 style="margin:0;font-size:15px" data-i18n="apps_title">Applications installed by Clickpart</h2>
+        <button class="btn" style="margin-left:auto;padding:6px 12px;font-size:12px" id="refreshAppsBtn" data-i18n="refresh_apps">Refresh</button>
       </div>
-      <div id="appsList"><div class="empty-state" data-i18n="loading">Chargement…</div></div>
+      <div id="appsList"><div class="empty-state" data-i18n="loading">Loading…</div></div>
     </div>
   </section>
 
@@ -85,78 +85,78 @@
   <section class="view" id="view-history">
     <div class="card" style="margin-top:0">
       <div style="display:flex;align-items:center;gap:10px">
-        <h2 style="margin:0;font-size:15px" data-i18n="history_title">Historique des installations</h2>
-        <button class="btn danger" style="margin-left:auto;padding:6px 12px;font-size:12px" id="clearHistoryBtn" data-i18n="clear_history">Vider</button>
+        <h2 style="margin:0;font-size:15px" data-i18n="history_title">Installation history</h2>
+        <button class="btn danger" style="margin-left:auto;padding:6px 12px;font-size:12px" id="clearHistoryBtn" data-i18n="clear_history">Clear</button>
       </div>
-      <div id="historyList"><div class="empty-state" data-i18n="history_empty">Aucune installation pour le moment.</div></div>
+      <div id="historyList"><div class="empty-state" data-i18n="history_empty">No installations yet.</div></div>
     </div>
   </section>
 
   <!-- ================= SETTINGS ================= -->
   <section class="view" id="view-settings">
     <div class="card" style="margin-top:0">
-      <h2 style="margin:0 0 6px;font-size:15px" data-i18n="nav_settings">Réglages</h2>
+      <h2 style="margin:0 0 6px;font-size:15px" data-i18n="nav_settings">Settings</h2>
       <div class="switch">
         <div>
-          <div class="t" data-i18n="confirm_label">Demander confirmation</div>
-          <div class="d" data-i18n="confirm_desc">Afficher un récapitulatif avant chaque installation.</div>
+          <div class="t" data-i18n="confirm_label">Require confirmation</div>
+          <div class="d" data-i18n="confirm_desc">Show a summary before each installation.</div>
         </div>
         <div class="toggle on" id="tgConfirm"></div>
       </div>
       <div class="switch">
         <div>
-          <div class="t" data-i18n="log_auto_label">Afficher le journal automatiquement</div>
-          <div class="d" data-i18n="log_auto_desc">Ouvre la console de sortie dès le début de l'installation.</div>
+          <div class="t" data-i18n="log_auto_label">Show log automatically</div>
+          <div class="d" data-i18n="log_auto_desc">Opens the output console at the start of installation.</div>
         </div>
         <div class="toggle on" id="tgLog"></div>
       </div>
       <div class="sep"></div>
       <label class="field" style="margin-top:0">
-        <span data-i18n="pref_scope_label">Portée préférée</span>
+        <span data-i18n="pref_scope_label">Preferred scope</span>
         <select id="prefScope">
-          <option value="user" data-i18n="pref_scope_user">Utilisateur (~/.local)</option>
-          <option value="system" data-i18n="pref_scope_system">Système</option>
+          <option value="user" data-i18n="pref_scope_user">User (~/.local)</option>
+          <option value="system" data-i18n="pref_scope_system">System</option>
         </select>
       </label>
 
       <div class="update-box">
-        <h4 data-i18n="update_title">Mise à jour</h4>
+        <h4 data-i18n="update_title">Update</h4>
         <div class="switch">
           <div>
-            <div class="t" data-i18n="update_check_label">Vérifier les mises à jour</div>
-            <div class="d" data-i18n="update_check_desc">Cherche une nouvelle version sur la source configurée.</div>
+            <div class="t" data-i18n="update_check_label">Check for updates</div>
+            <div class="d" data-i18n="update_check_desc">Looks for a new version on the configured source.</div>
           </div>
           <div class="toggle on" id="tgUpdate"></div>
         </div>
         <label class="field" style="margin-top:10px">
-          <span data-i18n="update_source_label">Source de mise à jour (API releases)</span>
+          <span data-i18n="update_source_label">Update source (releases API)</span>
           <input type="text" id="updateSource" placeholder="http://gitea/api/v1/repos/user/repo/releases/latest" />
         </label>
         <label class="field" style="margin-top:8px">
-          <span data-i18n="update_freq_label">Fréquence de vérification</span>
+          <span data-i18n="update_freq_label">Check frequency</span>
           <select id="updateFreq">
-            <option value="never" data-i18n="update_never">Jamais</option>
-            <option value="daily" data-i18n="update_daily">Quotidiennement</option>
-            <option value="weekly" data-i18n="update_weekly">Chaque semaine</option>
-            <option value="monthly" data-i18n="update_monthly">Chaque mois</option>
+            <option value="never" data-i18n="update_never">Never</option>
+            <option value="daily" data-i18n="update_daily">Daily</option>
+            <option value="weekly" data-i18n="update_weekly">Weekly</option>
+            <option value="monthly" data-i18n="update_monthly">Monthly</option>
           </select>
         </label>
       </div>
 
       <div class="row" id="selfInstall" style="display:none">
-        <button class="btn grow" id="selfInstallBtn" data-i18n="self_install">🖥️ Ajouter Clickpart au menu et à « Ouvrir avec »</button>
+        <button class="btn grow" id="selfInstallBtn" data-i18n="self_install">🖥️ Add Clickpart to the menu and to “Open with”</button>
       </div>
 
       <div class="row">
-        <button class="btn primary" id="saveSettings" data-i18n="save_settings">💾 Enregistrer</button>
+        <button class="btn primary" id="saveSettings" data-i18n="save_settings">💾 Save</button>
       </div>
       <div class="hint">
-        Clickpart v0.8.0 — Tauri 2 / Rust. <span data-i18n="pkexec_note">Les opérations système utilisent</span> <code>pkexec</code> (polkit).
+        Clickpart v0.8.0 — Tauri 2 / Rust. <span data-i18n="pkexec_note">System operations use</span> <code>pkexec</code> (polkit).
       </div>
     </div>
 
     <div class="card">
-      <h2 style="margin:0 0 10px;font-size:15px" data-i18n="tools_title">Outils détectés</h2>
+      <h2 style="margin:0 0 10px;font-size:15px" data-i18n="tools_title">Tools detected</h2>
       <div id="toolsList" class="hint">—</div>
     </div>
   </section>
@@ -165,12 +165,12 @@
 <!-- ================= CONFIRM MODAL ================= -->
 <div class="modal-back" id="modal">
   <div class="modal">
-    <h3 id="modalTitle" data-i18n="confirm_modal_title">Confirmer l'installation</h3>
+    <h3 id="modalTitle" data-i18n="confirm_modal_title">Confirm installation</h3>
     <p id="modalText">—</p>
     <div class="cmd" id="modalCmd">—</div>
     <div class="actions">
-      <button class="btn grow" id="modalCancel" data-i18n="confirm_modal_cancel">Annuler</button>
-      <button class="btn primary grow" id="modalOk" data-i18n="confirm_modal_ok">Installer</button>
+      <button class="btn grow" id="modalCancel" data-i18n="confirm_modal_cancel">Cancel</button>
+      <button class="btn primary grow" id="modalOk" data-i18n="confirm_modal_ok">Install</button>
     </div>
   </div>
 </div>
@@ -178,12 +178,12 @@
 <!-- ================= UPDATE MODAL ================= -->
 <div class="modal-back" id="updateModalBack">
   <div class="modal">
-    <h3 data-i18n="update_modal_title">Nouvelle version disponible</h3>
+    <h3 data-i18n="update_modal_title">New version available</h3>
     <div id="updateVersion" style="font-weight:600;margin-bottom:8px">—</div>
     <div id="updateChangelog" class="changelog"></div>
     <div class="actions">
-      <button class="btn grow" id="updateSkip" data-i18n="update_modal_skip">Ignorer</button>
-      <button class="btn primary grow" id="updateInstall">Voir la release</button>
+      <button class="btn grow" id="updateSkip" data-i18n="update_modal_skip">Skip</button>
+      <button class="btn primary grow" id="updateInstall">View the release</button>
     </div>
   </div>
 </div>

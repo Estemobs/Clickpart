@@ -2,7 +2,7 @@
   "use strict";
 
   const T = window.__TAURI__ || {};
-  const invoke = T.core ? T.core.invoke : async () => { throw new Error("API Tauri indisponible"); };
+  const invoke = T.core ? T.core.invoke : async () => { throw new Error("Tauri API unavailable"); };
   const listen = T.event ? T.event.listen : async () => {};
   const dialogOpen = T.dialog ? T.dialog.open : null;
 
@@ -379,7 +379,7 @@
     },
   };
 
-  const LANG = (navigator.language || "fr").startsWith("fr") ? "fr" : "en";
+  const LANG = (navigator.language || "en").startsWith("fr") ? "fr" : "en";
 
   function t(key, params = {}) {
     return TR[LANG][key].replace(/\{(\w+)\}/g, (_, name) => params[name]);
@@ -451,7 +451,7 @@
     });
   });
 
-  // ------------------------------- Selection de fichier
+  // ------------------------------- File selection
   async function pickFile() {
     if (!dialogOpen) { toast(t("toast_filepicker_unavailable"), "err"); return; }
     try {
@@ -633,7 +633,7 @@
     });
   }
 
-  // ------------------------------- Applications installées
+  // ------------------------------- Installed applications
   async function loadApps() {
     const list = $("appsList");
     try {
@@ -706,7 +706,7 @@
     }
   }
 
-  // ------------------------------- Mise à jour
+  // ------------------------------- Update
   const freqDays = { daily: 1, weekly: 7, monthly: 30 };
 
   function parseVersion(v) {
@@ -732,7 +732,7 @@
     }
     let source = (state.config.update_source || "").trim();
     if (!source) return;
-    // Ancienne valeur par défaut (page HTML) -> API GitHub.
+    // Former default value (HTML page) -> GitHub API.
     source = source.replace(
       /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases(\/.*)?$/,
       "https://api.github.com/repos/$1/$2/releases/latest"

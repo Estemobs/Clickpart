@@ -28,8 +28,8 @@
     "active": true,
     "targets": ["appimage"],
     "category": "Utility",
-    "shortDescription": "Installateur graphique universel pour Linux",
-    "longDescription": "Clickpart installe vos fichiers .pkg.tar.zst, .AppImage, .flatpakref, archives et PKGBUILD depuis une interface graphique simple.",
+    "shortDescription": "Universal graphical installer for Linux",
+    "longDescription": "Clickpart installs your .pkg.tar.zst, .AppImage, .flatpakref, archive and PKGBUILD files from a simple graphical interface.",
     "icon": [
       "icons/clickpart-32x32.png",
       "icons/clickpart-128x128.png",

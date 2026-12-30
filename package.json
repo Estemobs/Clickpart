@@ -2,7 +2,7 @@
   "name": "clickpart",
   "version": "0.8.0",
   "private": true,
-  "description": "Installateur graphique universel pour Linux (Tauri)",
+  "description": "Universal graphical installer for Linux (Tauri)",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --no-bundle",

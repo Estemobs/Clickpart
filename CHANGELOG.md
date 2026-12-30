@@ -3,11 +3,12 @@
 All notable changes to Clickpart will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
+and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
 ### Changed
+- English is the default when the language of the session is unknown
 - Messages from the installer itself (file formats, steps, results, errors) and the installation history follow the session's language, French or English
 
 ### Fixed
@@ -33,24 +34,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/fr/).
 ## [0.6.9] - 2026-11-19
 
 ### Fixed
-- Mise à jour automatique : la source par défaut pointe désormais sur l'API GitHub (`releases/latest`) et les anciennes URL de page HTML sont converties automatiquement
-- Mise à jour d'une AppImage : le fichier `.AppImage` lancé est remplacé via `$APPIMAGE`, au lieu du binaire dans le montage squashfs en lecture seule
+- Automatic update: the default source now points to the GitHub API (`releases/latest`) and old HTML page URLs are converted automatically
+- AppImage update: the running `.AppImage` file is replaced through `$APPIMAGE`, instead of the binary in the read-only squashfs mount
 
 ## [0.6.8] - 2026-11-19
 
 ### Added
-- Onglet « Applications » : détection des applications installées dans `~/.local` (via leurs entrées `.desktop`) et désinstallation propre (binaire, dossier `~/.local/opt`, icône et entrée de menu), avec confirmation
-- Création automatique d'une entrée de menu pour les archives qui n'en fournissent pas (binaire principal détecté à la racine, icône si disponible)
+- "Apps" tab: detects the applications installed in `~/.local` (through their `.desktop` entries) and uninstalls them cleanly (binary, `~/.local/opt` folder, icon and menu entry), after a confirmation
+- Menu entry created automatically for archives that do not provide one (main binary detected at the root, icon if available)
 
 ### Fixed
-- Les archives sans fichier `.desktop` ne se contentent plus d'afficher « lancez le programme manuellement »
+- Archives without a `.desktop` file no longer just say "run the program by hand"
 
 ## [0.6.4] - 2026-11-11
 
 ### Fixed
-- AppImage : propagation de `--exclude-library` à l'appel interne du plugin GTK, qui réembarquait WebKitGTK malgré l'exclusion (crash `WebKitNetworkProcess`, issue #2)
-- AppImage : le build échoue désormais si WebKitGTK se retrouve dans l'AppDir
-- Ajout de la commande Tauri `startup_file`, appelée par le frontend mais absente du gestionnaire
+- AppImage: `--exclude-library` is passed to the inner call of the GTK plugin, which bundled WebKitGTK again despite the exclusion (`WebKitNetworkProcess` crash, issue #2)
+- AppImage: the build now fails if WebKitGTK ends up in the AppDir
+- Added the Tauri command `startup_file`, called by the frontend but missing from the handler
 
 ### Added
 - Tests unitaires sur `detect_inner` et `sanitize` (5 tests)
