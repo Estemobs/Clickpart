@@ -132,7 +132,7 @@ pub struct SystemInfo {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers chemins / environnement
+// Path and environment helpers
 // ---------------------------------------------------------------------------
 
 fn home() -> PathBuf {
@@ -892,7 +892,7 @@ fn uninstall_app(desktop: String) -> Result<InstallResult, Msg> {
 }
 
 // ---------------------------------------------------------------------------
-// Configuration / historique
+// Configuration and history
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -1034,7 +1034,7 @@ fn update_app(api_url: String) -> Result<(), Msg> {
 struct UpdateAsset {
     name: String,
     url: String,
-    /// Empreinte SHA-256 (hex minuscule) fournie directement par l'API.
+    /// SHA-256 digest (lowercase hex) given directly by the API.
     digest: Option<String>,
     /// URL of an `<asset>.sha256` file published in the same release.
     checksum_url: Option<String>,
@@ -1117,7 +1117,7 @@ fn append_history(entry: HistoryEntry) {
 }
 
 // ---------------------------------------------------------------------------
-// Installeurs
+// Installers
 // ---------------------------------------------------------------------------
 
 fn install_pacman(app: &AppHandle, path: &str) -> Result<InstallResult, Msg> {
@@ -1833,7 +1833,7 @@ async fn install(app: AppHandle, path: String, format: String, scope: String) ->
 }
 
 // ---------------------------------------------------------------------------
-// Entree
+// Entry point
 // ---------------------------------------------------------------------------
 
 fn main() {

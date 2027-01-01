@@ -59,10 +59,10 @@ else
   log "Reusing the existing binary: $BIN"
 fi
 
-[[ -x "$BIN" ]] || die "Binaire introuvable : $BIN"
+[[ -x "$BIN" ]] || die "Binary not found: $BIN"
 
 # ---------------------------------------------------------------------------
-# 2. Outils linuxdeploy
+# 2. linuxdeploy tools
 # ---------------------------------------------------------------------------
 mkdir -p "$TOOLS" "$DIST"
 
@@ -130,7 +130,7 @@ if [[ -f "$ROOT/data/clickpart.metainfo.xml" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. linuxdeploy + plugin GTK
+# 4. linuxdeploy + GTK plugin
 # ---------------------------------------------------------------------------
 # WebKitGTK cannot be bundled correctly: the library contains the absolute
 # path of its helper processes (WebKitNetworkProcess,
