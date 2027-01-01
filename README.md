@@ -10,6 +10,10 @@
 
 Clickpart is a lightweight, fast, and native GUI installer for Linux, built with Tauri and Rust. It adds itself to "Open with" for package file types, so you can install them from your file manager — no terminal required.
 
+![Install tab: an AppImage is detected and ready to install, with its size, path and what the installation will do](docs/images/install.png)
+
+![Apps tab: list of the applications installed by Clickpart, each with an Uninstall button](docs/images/apps.png)
+
 ## Features
 
 - **Native Performance**: Built with Rust/Tauri for a minimal footprint.
